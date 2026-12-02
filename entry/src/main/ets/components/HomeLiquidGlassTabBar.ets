@@ -38,11 +38,12 @@ export struct HomeLiquidGlassTabBar {
   onNote: () => void = (): void => {}
 
   private tabsController: HdsTabsController = new HdsTabsController()
-  private systemMaterial: SystemMaterialParams | undefined = undefined
+  /** 勿命名为 systemMaterial：与 CustomComponent.systemMaterial 冲突。 */
+  private tabBarMaterial: SystemMaterialParams | undefined = undefined
   @State private tabBarWidthVp: number = 198
 
   aboutToAppear(): void {
-    this.systemMaterial = HomeTabBarMaterial.resolveAdaptiveMaterial()
+    this.tabBarMaterial = HomeTabBarMaterial.resolveAdaptiveMaterial()
   }
 
   private buildTabSymbol(icon: Resource): TabBarSymbol {
@@ -164,7 +165,7 @@ export struct HomeLiquidGlassTabBar {
       },
       barBottomMargin: 0,
       barOpacity: TAB_BAR_OPACITY,
-      systemMaterialEffect: this.systemMaterial
+      systemMaterialEffect: this.tabBarMaterial
     })
     .onTabBarClick((index: number) => {
       this.dispatchTabAction(index)
@@ -212,7 +213,7 @@ export struct HomeLiquidGlassTabBar {
   }
 
   build() {
-    if (this.systemMaterial !== undefined) {
+    if (this.tabBarMaterial !== undefined) {
       this.buildImmersiveHost()
     } else {
       Column() {

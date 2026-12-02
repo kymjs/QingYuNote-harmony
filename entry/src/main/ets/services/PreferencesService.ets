@@ -1096,6 +1096,17 @@ export class PreferencesService {
     return await NoteSettingsService.getInstance().getAppLockPasswordEnc()
   }
 
+  async getNoteEncryptionEnabled(): Promise<boolean> {
+    return await NoteSettingsService.getInstance().getNoteEncryptionEnabled()
+  }
+
+  async setNoteEncryptionEnabled(enabled: boolean): Promise<void> {
+    await NoteSettingsService.getInstance().setNoteEncryptionEnabled(enabled)
+    await NoteSettingsRemoteSync.getInstance().pushIfPossible(
+      await NoteSettingsService.getInstance().exportDocument()
+    )
+  }
+
   async enableAppLock(encryptedPassword: string): Promise<void> {
     await NoteSettingsService.getInstance().enableAppLock(encryptedPassword)
     await NoteSettingsRemoteSync.getInstance().pushIfPossible(

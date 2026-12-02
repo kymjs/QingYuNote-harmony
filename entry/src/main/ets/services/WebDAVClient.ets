@@ -17,6 +17,7 @@ import { NoteApiClient, type SubscriptionBody } from './NoteApiClient'
 import { PreferencesService } from './PreferencesService'
 import { CryptoService } from './CryptoService'
 import { PathUtils } from '../common/utils/PathUtils'
+import { FileService } from './FileService'
 import { TimeUtils } from '../common/utils/TimeUtils'
 import { Logger } from '../common/utils/Logger'
 import { SyncConstants } from '../common/constants/SyncConstants'
@@ -440,6 +441,10 @@ export class WebDAVClient {
 
   async uploadNote(noteId: string, content: string, lastModified: number,
     indexHint?: Partial<RemoteIndexEntry>): Promise<RemoteNoteStat> {
+    const relative = FileService.getInstance().relativePathFor(noteId)
+    if (relative.length > 0 && relative.includes('/')) {
+      await this.ensureNestedParents(relative)
+    }
     const uploadHeaders: HeaderOverrides = {
       contentType: 'text/markdown; charset=utf-8',
       modifiedAt: `${lastModified}`
@@ -869,8 +874,27 @@ export class WebDAVClient {
     }
   }
 
+  private async ensureNestedParents(relative: string): Promise<void> {
+    const config = await this.requireConfig()
+    const segments = relative.split('/')
+    const parents: string[] = []
+    for (let index = 0; index < segments.length - 1; index++) {
+      parents.push(segments[index])
+      const url = PathUtils.joinRemoteNestedDirectoryUrl(
+        config.baseUrl,
+        config.notesDir,
+        parents.slice()
+      )
+      await this.ensureRemoteDirectory(url)
+    }
+  }
+
   private async noteUrl(noteId: string): Promise<string> {
     const config = await this.requireConfig()
+    const relative = FileService.getInstance().relativePathFor(noteId)
+    if (relative.length > 0) {
+      return PathUtils.joinRemoteNestedFileUrl(config.baseUrl, config.notesDir, relative.split('/'))
+    }
     return PathUtils.joinRemoteFileUrl(config.baseUrl, config.notesDir, noteId)
   }
 

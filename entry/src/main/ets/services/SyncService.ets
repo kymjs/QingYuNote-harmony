@@ -19,6 +19,7 @@ import { AppContextHolder } from './AppContextHolder'
 import { LocaleService } from './LocaleService'
 import { NoteImagesChangedEventPayload, SyncConstants } from '../common/constants/SyncConstants'
 import { NoteSettingsRemoteSync } from './NoteSettingsRemoteSync'
+import { NoteSettingsService } from './NoteSettingsService'
 import { blockWebDavSyncIfForceUpdateRequired } from './AppUpdateUi'
 
 const WEBDAV_SYNC_FORCE_UPDATE_MESSAGE = '当前版本过低，请更新后再同步'
@@ -86,6 +87,10 @@ export class SyncService {
     NoteRepository.getInstance().setScheduleSyncHandler((noteId: string) => {
       this.scheduleSync(noteId)
     })
+    NoteSettingsService.getInstance().onNoteEncryptionEnabledChanged =
+      (enabled: boolean): Promise<void> => {
+        return NoteRepository.getInstance().applyNoteEncryptionPolicy(enabled)
+      }
     try {
       AppContextHolder.tryGetContext()?.eventHub.on(
         SyncConstants.cloudSyncStopOnLogoutEvent,

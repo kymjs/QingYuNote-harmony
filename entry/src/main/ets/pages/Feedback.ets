@@ -4,9 +4,16 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { Logger } from '../common/utils/Logger'
 import { PageCloseGuard } from '../common/utils/PageCloseGuard'
 import { showConfirmAlertDialog } from '../dialogs/ConfirmAlertDialog'
+import { ImageCacheService } from '../services/ImageCacheService'
 
 /** 与 Flutter `kBetaTestFeedbackMinStaySeconds` 一致。 */
 const BETA_TEST_FEEDBACK_MIN_STAY_MS = 10_000
+
+/** 与 Flutter `kFeedbackQrNetworkUrl` 一致。 */
+const FEEDBACK_QR_NETWORK_URL = 'https://cdn.kymjs.com:8843/note/qrcode.jpg'
+
+/** 与 Flutter `kFeedbackQrLoadTimeout` 一致。 */
+const FEEDBACK_QR_LOAD_TIMEOUT_MS = 5000
 
 interface FeedbackParams {
   fromBetaTestInvite?: boolean
@@ -16,6 +23,10 @@ interface FeedbackParams {
 @Component
 struct Feedback {
   @State pageWidth: number = 360
+  @State qrCachedUri: string = ''
+  @State qrCachedPath: string = ''
+  @State qrUseNetwork: boolean = false
+  @State qrLoadFinished: boolean = false
   private closeGuard = new PageCloseGuard()
   private fromBetaTestInvite: boolean = false
   private enteredAtMs: number = 0
@@ -32,6 +43,34 @@ struct Feedback {
     } catch (_) {
       this.fromBetaTestInvite = false
     }
+    void this.loadQrImage()
+  }
+
+  private async loadQrImage(): Promise<void> {
+    let cachedPath = ''
+    let useNetwork = false
+    try {
+      const timeoutPromise = new Promise<string>((_resolve: (value: string) => void, reject: (reason: Error) => void) => {
+        setTimeout((): void => {
+          reject(new Error('feedback qr load timeout'))
+        }, FEEDBACK_QR_LOAD_TIMEOUT_MS)
+      })
+      cachedPath = await Promise.race([
+        ImageCacheService.getInstance().resolve(FEEDBACK_QR_NETWORK_URL),
+        timeoutPromise
+      ]) as string
+      if (cachedPath.length > 0) {
+        useNetwork = true
+      }
+    } catch (error) {
+      Logger.warn('Feedback', `loadQrImage failed: ${JSON.stringify(error)}`)
+      cachedPath = ''
+      useNetwork = false
+    }
+    this.qrCachedPath = cachedPath
+    this.qrCachedUri = cachedPath.length > 0 ? fileUri.getUriFromPath(cachedPath) : ''
+    this.qrUseNetwork = useNetwork
+    this.qrLoadFinished = true
   }
 
   private showToastMessage(message: string): void {
@@ -54,16 +93,28 @@ struct Feedback {
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
     try {
-      const rm = context.resourceManager
-      const buf = await rm.getRawFileContent('wexin_kymjs.jpg')
-      const cachePath = `${context.cacheDir}/feedback_wexin_kymjs.jpg`
-      const f = fileIo.openSync(cachePath,
-        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC)
-      // getRawFileContent 返回 Uint8Array，其 buffer 可能比视图更长，必须按字节范围切片后再写入
-      const bytes = new Uint8Array(buf)
-      const outBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-      fileIo.writeSync(f.fd, outBuf)
-      fileIo.closeSync(f)
+      let cachePath = ''
+      if (this.qrUseNetwork && this.qrCachedPath.length > 0) {
+        try {
+          if (fileIo.accessSync(this.qrCachedPath)) {
+            cachePath = this.qrCachedPath
+          }
+        } catch (_) {
+          cachePath = ''
+        }
+      }
+      if (cachePath.length === 0) {
+        const rm = context.resourceManager
+        const buf = await rm.getRawFileContent('wexin_kymjs.jpg')
+        cachePath = `${context.cacheDir}/feedback_wexin_kymjs.jpg`
+        const f = fileIo.openSync(cachePath,
+          fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC)
+        // getRawFileContent 返回 Uint8Array，其 buffer 可能比视图更长，必须按字节范围切片后再写入
+        const bytes = new Uint8Array(buf)
+        const outBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+        fileIo.writeSync(f.fd, outBuf)
+        fileIo.closeSync(f)
+      }
 
       const helper = photoAccessHelper.getPhotoAccessHelper(context)
       const srcFileUris: Array<string> = [fileUri.getUriFromPath(cachePath)]
@@ -126,6 +177,58 @@ struct Feedback {
     return true
   }
 
+  private fallbackToLocalQr(): void {
+    this.qrUseNetwork = false
+    this.qrCachedUri = ''
+    this.qrCachedPath = ''
+  }
+
+  @Builder
+  private buildQrImage() {
+    if (!this.qrLoadFinished) {
+      Row() {
+        LoadingProgress()
+          .width(24)
+          .height(24)
+      }
+      .width(280)
+      .height(280)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+    } else if (this.qrUseNetwork && this.qrCachedUri.length > 0) {
+      Image(this.qrCachedUri)
+        .width(280)
+        .objectFit(ImageFit.Contain)
+        .hitTestBehavior(HitTestMode.Default)
+        .onError(() => {
+          this.fallbackToLocalQr()
+        })
+        // 嵌在 Scroll 内时父级滑动手势会抢占触摸序列，需用 priorityGesture 确保长按能识别
+        .priorityGesture(
+          LongPressGesture({ repeat: false, duration: 500 })
+            .onAction(() => {
+              if (!this.isWideLayout) {
+                void this.saveQrToGallery()
+              }
+            })
+        )
+    } else {
+      Image($r('app.media.wexin_kymjs'))
+        .width(280)
+        .objectFit(ImageFit.Contain)
+        .hitTestBehavior(HitTestMode.Default)
+        // 嵌在 Scroll 内时父级滑动手势会抢占触摸序列，需用 priorityGesture 确保长按能识别
+        .priorityGesture(
+          LongPressGesture({ repeat: false, duration: 500 })
+            .onAction(() => {
+              if (!this.isWideLayout) {
+                void this.saveQrToGallery()
+              }
+            })
+        )
+    }
+  }
+
   build() {
     Column() {
       Row() {
@@ -172,19 +275,7 @@ struct Feedback {
             .textAlign(TextAlign.Center)
             .width('100%')
 
-          Image($r('app.media.wexin_kymjs'))
-            .width(280)
-            .objectFit(ImageFit.Contain)
-            .hitTestBehavior(HitTestMode.Default)
-            // 嵌在 Scroll 内时父级滑动手势会抢占触摸序列，需用 priorityGesture 确保长按能识别
-            .priorityGesture(
-              LongPressGesture({ repeat: false, duration: 500 })
-                .onAction(() => {
-                  if (!this.isWideLayout) {
-                    void this.saveQrToGallery()
-                  }
-                })
-            )
+          this.buildQrImage()
         }
         .width('100%')
         .padding({ top: 24, bottom: 24 })

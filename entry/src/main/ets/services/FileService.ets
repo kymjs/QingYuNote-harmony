@@ -2,20 +2,27 @@ import fs from '@ohos.file.fs'
 import type common from '@ohos.app.ability.common'
 import type { Note, NoteFilePayload } from '../common/model/Note'
 import { Logger } from '../common/utils/Logger'
+import { NoteAssetPaths } from '../common/utils/NoteAssetPaths'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { NoteContentEncryptionService } from './NoteContentEncryptionService'
+import { PreferencesService } from './PreferencesService'
 import { SyncConstants } from '../common/constants/SyncConstants'
+import { IdUtils } from '../common/utils/IdUtils'
 
 const NOTES_DIR = 'notes'
+/** 旧版文件夹正文文件名。扫描时改名为 `{uuid}.md`。 */
+const FOLDER_INDEX_FILE = 'index.md'
 const NOTE_FILE_SUFFIX = '.md'
 const FLOWCHART_FILE_SUFFIX = '.qy'
 const NOTE_FILE_NAME_REGEX = /^[a-f0-9-]{36}\.md$/i
+const NOTE_ID_REGEX = /^[a-f0-9-]{36}$/i
 
 export class FileService {
   private static instance: FileService = new FileService()
   private context?: common.UIAbilityContext
   private baseDir: string = ''
   private filesDir: string = ''
+  private relativeByNoteId: Map<string, string> = new Map()
 
   static getInstance(): FileService {
     return FileService.instance
@@ -43,7 +50,52 @@ export class FileService {
     }
   }
 
+  relativePathFor(noteId: string): string {
+    return this.relativeByNoteId.get(noteId) ?? ''
+  }
+
+  rememberRelative(noteId: string, relativePath: string): void {
+    if (noteId.length === 0 || relativePath.length === 0) {
+      return
+    }
+    this.relativeByNoteId.set(noteId, relativePath)
+  }
+
+  listUserDirectoryRelatives(): string[] {
+    const directories: string[] = []
+    if (!fs.accessSync(this.baseDir)) {
+      return directories
+    }
+    this.collectUserDirectories(this.baseDir, '', directories, false)
+    return directories
+  }
+
+  private collectUserDirectories(directory: string, relativeDirectory: string, directories: string[],
+    includeSelf: boolean): void {
+    if (includeSelf) {
+      directories.push(relativeDirectory)
+    }
+    if (!fs.accessSync(directory)) {
+      return
+    }
+    const names = fs.listFileSync(directory, { recursion: false, listNum: 0 }) as string[]
+    for (const name of names) {
+      const full = `${directory}/${name}`
+      if (!fs.statSync(full).isDirectory()) {
+        continue
+      }
+      if (NoteAssetPaths.isReservedAssetDirectory(name)) {
+        continue
+      }
+      this.collectUserDirectories(full, this.joinRelative(relativeDirectory, name), directories, true)
+    }
+  }
+
   getNotePath(noteId: string): string {
+    const remembered = this.relativeByNoteId.get(noteId)
+    if (remembered !== undefined && remembered.length > 0) {
+      return `${this.baseDir}/${remembered}`
+    }
     return `${this.baseDir}/${noteId}${NOTE_FILE_SUFFIX}`
   }
 
@@ -168,8 +220,15 @@ export class FileService {
 
   async writeNoteFile(note: Note): Promise<void> {
     try {
-      const filePath = this.getNotePath(note.id)
+      const filePath = this.pathForWrite(note)
+      const parentDir = filePath.substring(0, filePath.lastIndexOf('/'))
+      if (!fs.accessSync(parentDir)) {
+        fs.mkdirSync(parentDir, true)
+      }
       let storageNote = note
+      storageNote.content = NoteAssetPaths.canonicalizeContent(storageNote.content)
+      storageNote.audioId = NoteAssetPaths.canonicalizeAudioId(storageNote.audioId)
+      storageNote.imageRefs = NoteAssetPaths.canonicalizeImageRefs(storageNote.imageRefs)
       const userId = await NoteContentEncryptionService.getInstance().resolveUserId()
       Logger.info('LinkExtractDebug',
         `writeNoteFile pre-serialize noteId=${note.id} extractStatus=${note.extractStatus} ` +
@@ -177,13 +236,24 @@ export class FileService {
         `titleLen=${note.title.length} contentLen=${note.content.length} userId=${userId ?? 'null'}`
       )
       if (userId !== null) {
-        storageNote = await NoteContentEncryptionService.getInstance().encryptNoteForStorage(note, userId)
-        Logger.info('LinkExtractDebug',
-          `writeNoteFile post-encrypt noteId=${note.id} extractStatus=${storageNote.extractStatus} ` +
-          `extractJobId=${storageNote.extractJobId}`
-        )
+        const encryptionEnabled =
+          await PreferencesService.getInstance().getNoteEncryptionEnabled()
+        if (encryptionEnabled) {
+          storageNote = await NoteContentEncryptionService.getInstance().encryptNoteForStorage(note, userId)
+          Logger.info('LinkExtractDebug',
+            `writeNoteFile post-encrypt noteId=${note.id} extractStatus=${storageNote.extractStatus} ` +
+            `extractJobId=${storageNote.extractJobId}`
+          )
+        } else {
+          storageNote = await NoteContentEncryptionService.getInstance().ensurePlaintextForStorage(note, userId)
+          storageNote.rsa = 0
+        }
       }
+      const previousParent = storageNote.parentId
+      storageNote.parentId = ''
       const serialized = NoteStateCodec.serializeNoteFile(storageNote)
+      storageNote.parentId = previousParent
+      this.relativeByNoteId.set(note.id, filePath.substring(this.baseDir.length + 1))
       // 原子写：写到 .tmp 后 rename 覆盖目标文件。避免「OPEN+TRUNC 已把文件清空，
       // 但 await fs.write 还没完成」导致的并发读 readParsedNote 看到文件 missing。
       const tmpPath = `${filePath}.tmp`
@@ -275,32 +345,146 @@ export class FileService {
   async listNoteIds(): Promise<string[]> {
     try {
       await this.ensureBaseDir()
-      if (!fs.accessSync(this.baseDir)) {
-        Logger.warn('DashHomeLoad', `listNoteIds baseDir missing: ${this.baseDir}`)
-        return []
+      this.liftUnreleasedRoot()
+      this.migrateLegacyIndexFiles(this.baseDir)
+      const locations: string[] = []
+      this.relativeByNoteId.clear()
+      if (fs.accessSync(this.baseDir)) {
+        this.collectNoteFiles(this.baseDir, '', locations)
       }
-      const entries = fs.listFileSync(this.baseDir, {
-        recursion: false,
-        listNum: 0
-      }) as string[]
-      const noteIds: string[] = []
-      let mdCount = 0
-      for (const entry of entries) {
-        if (entry.endsWith(NOTE_FILE_SUFFIX)) {
-          mdCount += 1
-        }
-        if (!NOTE_FILE_NAME_REGEX.test(entry)) {
-          continue
-        }
-        noteIds.push(entry.slice(0, -NOTE_FILE_SUFFIX.length))
-      }
-      Logger.info('DashHomeLoad',
-        `listNoteIds baseDir=${this.baseDir} entries=${entries.length} md=${mdCount} matchedIds=${noteIds.length}`)
-      return noteIds
+      return locations
     } catch (error) {
       Logger.warn('FileService', `listNoteIds failed: ${this.describeError(error as Object)}`)
       throw this.toRuntimeError(error as Object)
     }
+  }
+
+  private pathForWrite(note: Note): string {
+    const remembered = this.relativeByNoteId.get(note.id)
+    if (remembered !== undefined && remembered.length > 0) {
+      return `${this.baseDir}/${remembered}`
+    }
+    return `${this.baseDir}/${note.id}${NOTE_FILE_SUFFIX}`
+  }
+
+  private liftUnreleasedRoot(): void {
+    const rootDir = `${this.baseDir}/root`
+    if (!fs.accessSync(rootDir)) {
+      return
+    }
+    this.liftChildren(rootDir, this.baseDir)
+    const left = fs.listFileSync(rootDir, { recursion: false, listNum: 0 }) as string[]
+    if (left.length === 0) {
+      fs.rmdirSync(rootDir)
+    }
+  }
+
+  private liftChildren(source: string, dest: string): void {
+    const names = fs.listFileSync(source, { recursion: false, listNum: 0 }) as string[]
+    for (const name of names) {
+      const from = `${source}/${name}`
+      const to = `${dest}/${name}`
+      const stat = fs.statSync(from)
+      if (stat.isDirectory()) {
+        if (fs.accessSync(to) && fs.statSync(to).isDirectory()) {
+          this.liftChildren(from, to)
+          const remain = fs.listFileSync(from, { recursion: false, listNum: 0 }) as string[]
+          if (remain.length === 0) {
+            fs.rmdirSync(from)
+          }
+        } else if (!fs.accessSync(to)) {
+          fs.renameSync(from, to)
+        }
+        continue
+      }
+      if (fs.accessSync(to)) {
+        const targetMtime = fs.statSync(to).mtime
+        if (stat.mtime > targetMtime) {
+          fs.unlinkSync(to)
+          fs.renameSync(from, to)
+        } else {
+          fs.unlinkSync(from)
+        }
+      } else {
+        fs.renameSync(from, to)
+      }
+    }
+  }
+
+  private collectNoteFiles(directory: string, relativeDirectory: string, noteIds: string[]): void {
+    const names = fs.listFileSync(directory, { recursion: false, listNum: 0 }) as string[]
+    for (const name of names) {
+      const full = `${directory}/${name}`
+      const stat = fs.statSync(full)
+      if (stat.isDirectory()) {
+        if (NoteAssetPaths.isReservedAssetDirectory(name)) {
+          continue
+        }
+        this.collectNoteFiles(full, this.joinRelative(relativeDirectory, name), noteIds)
+        continue
+      }
+      if (!NOTE_FILE_NAME_REGEX.test(name)) {
+        continue
+      }
+      const relative = this.joinRelative(relativeDirectory, name)
+      const noteId = name.slice(0, -NOTE_FILE_SUFFIX.length)
+      this.relativeByNoteId.set(noteId, relative)
+      noteIds.push(noteId)
+    }
+  }
+
+  private migrateLegacyIndexFiles(directory: string): void {
+    if (!fs.accessSync(directory)) {
+      return
+    }
+    const names = fs.listFileSync(directory, { recursion: false, listNum: 0 }) as string[]
+    for (const name of names) {
+      const full = `${directory}/${name}`
+      if (fs.statSync(full).isDirectory()) {
+        if (NoteAssetPaths.isReservedAssetDirectory(name)) {
+          continue
+        }
+        this.migrateLegacyIndexFiles(full)
+        continue
+      }
+      if (name !== FOLDER_INDEX_FILE) {
+        continue
+      }
+      this.renameLegacyIndexFile(full)
+    }
+  }
+
+  private renameLegacyIndexFile(filePath: string): void {
+    const raw = fs.readTextSync(filePath, { encoding: 'utf-8' })
+    const parsed = NoteStateCodec.parseNoteFile(raw, '', Date.now())
+    let noteId = parsed.state.id.trim()
+    if (!NOTE_ID_REGEX.test(noteId)) {
+      noteId = IdUtils.uuid()
+    }
+    const slash = filePath.lastIndexOf('/')
+    const dest = `${filePath.substring(0, slash)}/${noteId}.md`
+    if (dest === filePath) {
+      return
+    }
+    if (fs.accessSync(dest)) {
+      const destRaw = fs.readTextSync(dest, { encoding: 'utf-8' })
+      const destParsed = NoteStateCodec.parseNoteFile(destRaw, noteId, Date.now())
+      if (parsed.state.updatedAt > destParsed.state.updatedAt) {
+        fs.unlinkSync(dest)
+        fs.renameSync(filePath, dest)
+      } else {
+        fs.unlinkSync(filePath)
+      }
+      return
+    }
+    fs.renameSync(filePath, dest)
+  }
+
+  private joinRelative(directory: string, name: string): string {
+    if (directory.length === 0) {
+      return name
+    }
+    return `${directory}/${name}`
   }
 
   historyRootDir(): string {
@@ -402,6 +586,7 @@ export class FileService {
     try {
       await this.ensureBaseDir()
       if (!fs.accessSync(this.baseDir)) {
+        this.relativeByNoteId.clear()
         return
       }
       const entries = fs.listFileSync(this.baseDir, {
@@ -409,23 +594,48 @@ export class FileService {
         listNum: 0
       }) as string[]
       for (const entry of entries) {
-        if (!NOTE_FILE_NAME_REGEX.test(entry)) {
+        const full = `${this.baseDir}/${entry}`
+        if (fs.statSync(full).isDirectory()) {
+          if (NoteAssetPaths.isReservedAssetDirectory(entry)) {
+            continue
+          }
+          this.deleteTree(full)
+          fs.rmdirSync(full)
           continue
         }
-        const filePath = `${this.baseDir}/${entry}`
-        if (fs.accessSync(filePath)) {
-          fs.unlinkSync(filePath)
+        if (NOTE_FILE_NAME_REGEX.test(entry) ||
+          entry === FOLDER_INDEX_FILE ||
+          entry.endsWith(FLOWCHART_FILE_SUFFIX)) {
+          fs.unlinkSync(full)
         }
       }
+      this.relativeByNoteId.clear()
     } catch (error) {
       Logger.warn('FileService', `clearAllNoteFiles failed: ${this.describeError(error as Object)}`)
       throw this.toRuntimeError(error as Object)
     }
   }
 
+  private deleteTree(directory: string): void {
+    const names = fs.listFileSync(directory, { recursion: false, listNum: 0 }) as string[]
+    for (const name of names) {
+      const full = `${directory}/${name}`
+      if (fs.statSync(full).isDirectory()) {
+        this.deleteTree(full)
+        fs.rmdirSync(full)
+        continue
+      }
+      fs.unlinkSync(full)
+    }
+  }
+
   async exists(noteId: string): Promise<boolean> {
     try {
-      return fs.accessSync(this.getNotePath(noteId))
+      if (!this.relativeByNoteId.has(noteId)) {
+        await this.listNoteIds()
+      }
+      const filePath = this.getNotePath(noteId)
+      return fs.accessSync(filePath)
     } catch (error) {
       Logger.warn('FileService', `exists failed: noteId=${noteId}, error=${this.describeError(error as Object)}`)
       throw this.toRuntimeError(error as Object)

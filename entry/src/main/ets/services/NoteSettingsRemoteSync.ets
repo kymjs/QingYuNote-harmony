@@ -38,7 +38,9 @@ export class NoteSettingsRemoteSync {
       doc.version,
       doc.locallyModified,
       doc.appLockEnabled,
-      doc.appLockPasswordEnc
+      doc.appLockPasswordEnc,
+      doc.noteEncryptionEnabled,
+      doc.notesTabFolderFileView
     )
     await NoteSettingsService.getInstance().applyRemoteDocument(stamped)
     return stamped

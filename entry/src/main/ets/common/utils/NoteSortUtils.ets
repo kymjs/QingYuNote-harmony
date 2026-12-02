@@ -59,7 +59,7 @@ export class NoteSortUtils {
     return NoteSortUtils.compareByLastEditedDesc(left, right)
   }
 
-  /** 普通 → mp3 → wav → Todo → 思维导图 → 流程图；同级再按修改时间。 */
+  /** 文件夹 → 普通 → mp3 → wav → Todo → 思维导图 → 流程图；同级再按修改时间。 */
   static compareByTypeAsc(left: Note, right: Note, mindMapNoteIds: Set<string> = new Set<string>()): number {
     const rankComparison =
       NoteSortUtils.typeRank(left, mindMapNoteIds) - NoteSortUtils.typeRank(right, mindMapNoteIds)
@@ -70,22 +70,25 @@ export class NoteSortUtils {
   }
 
   static typeRank(note: Note, mindMapNoteIds: Set<string> = new Set<string>()): number {
+    if (note.type_ === 3) {
+      return 0
+    }
     if (note.type_ === NOTE_TYPE_FLOWCHART) {
-      return mindMapNoteIds.has(note.id) ? 4 : 5
+      return mindMapNoteIds.has(note.id) ? 5 : 6
     }
     for (const tag of note.tags) {
       if (`${tag ?? ''}`.trim() === 'Todo') {
-        return 3
+        return 4
       }
     }
     const audio = `${note.audioId ?? ''}`.trim().toLowerCase()
     if (audio.endsWith(AudioConstants.videoAudioFileExtension)) {
-      return 1
-    }
-    if (audio.endsWith(AudioConstants.audioFileExtension)) {
       return 2
     }
-    return 0
+    if (audio.endsWith(AudioConstants.audioFileExtension)) {
+      return 3
+    }
+    return 1
   }
 
   private static compareNumberDesc(left: number, right: number): number {

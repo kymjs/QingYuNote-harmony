@@ -12,6 +12,10 @@ export class NoteSettingsDocument {
   appLockEnabled: boolean
   /** RSA/AES 加密后的 4 位数字密码（密钥与笔记正文一致）。 */
   appLockPasswordEnc: string
+  /** 是否开启笔记加密。缺省为开启；关闭后本地笔记解密为明文并同步覆盖远端。 */
+  noteEncryptionEnabled: boolean
+  /** PC / iPad 横屏笔记 Tab「文件夹分组」是否用文件视图。缺省为文件视图。 */
+  notesTabFolderFileView: boolean
   /** 用户在本机通过设置页改过开关；迁移文档为 `false`。 */
   locallyModified: boolean
 
@@ -22,7 +26,9 @@ export class NoteSettingsDocument {
     version: number = NoteSettingsDocument.currentVersion,
     locallyModified: boolean = false,
     appLockEnabled: boolean = false,
-    appLockPasswordEnc: string = ''
+    appLockPasswordEnc: string = '',
+    noteEncryptionEnabled: boolean = true,
+    notesTabFolderFileView: boolean = true
   ) {
     this.version = version
     this.updatedAt = updatedAt
@@ -30,6 +36,8 @@ export class NoteSettingsDocument {
     this.folderModeEnabled = folderModeEnabled
     this.appLockEnabled = appLockEnabled
     this.appLockPasswordEnc = appLockPasswordEnc
+    this.noteEncryptionEnabled = noteEncryptionEnabled
+    this.notesTabFolderFileView = notesTabFolderFileView
     this.locallyModified = locallyModified
   }
 
@@ -42,7 +50,9 @@ export class NoteSettingsDocument {
     return this.quickActionBarEnabled === other.quickActionBarEnabled &&
       this.folderModeEnabled === other.folderModeEnabled &&
       this.appLockEnabled === other.appLockEnabled &&
-      this.appLockPasswordEnc === other.appLockPasswordEnc
+      this.appLockPasswordEnc === other.appLockPasswordEnc &&
+      this.noteEncryptionEnabled === other.noteEncryptionEnabled &&
+      this.notesTabFolderFileView === other.notesTabFolderFileView
   }
 
   static fromJsonRecord(json: Record<string, Object>): NoteSettingsDocument {
@@ -53,7 +63,9 @@ export class NoteSettingsDocument {
       NoteSettingsDocument.asInt(json['version'], NoteSettingsDocument.currentVersion),
       NoteSettingsDocument.asBool(json['locallyModified'], false),
       NoteSettingsDocument.asBool(json['appLockEnabled'], false),
-      NoteSettingsDocument.asString(json['appLockPasswordEnc'])
+      NoteSettingsDocument.asString(json['appLockPasswordEnc']),
+      NoteSettingsDocument.asBool(json['noteEncryptionEnabled'], true),
+      NoteSettingsDocument.asBool(json['notesTabFolderFileView'], true)
     )
   }
 
@@ -67,6 +79,8 @@ export class NoteSettingsDocument {
     if (this.appLockPasswordEnc.length > 0) {
       out['appLockPasswordEnc'] = this.appLockPasswordEnc
     }
+    out['noteEncryptionEnabled'] = this.noteEncryptionEnabled
+    out['notesTabFolderFileView'] = this.notesTabFolderFileView
     out['locallyModified'] = this.locallyModified
     return out
   }

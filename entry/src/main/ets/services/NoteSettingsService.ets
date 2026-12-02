@@ -22,6 +22,8 @@ export class NoteSettingsService {
   private cached?: NoteSettingsDocument
   private loaded: boolean = false
   private revision: number = 0
+  /** 笔记加密开关变化后回调（本地设置或远端 apply）。由 SyncService 挂上仓库批量加/解密。 */
+  onNoteEncryptionEnabledChanged?: (enabled: boolean) => Promise<void>
 
   static getInstance(): NoteSettingsService {
     return NoteSettingsService.instance
@@ -47,6 +49,33 @@ export class NoteSettingsService {
     return (await this.current()).appLockPasswordEnc
   }
 
+  async getNoteEncryptionEnabled(): Promise<boolean> {
+    return (await this.current()).noteEncryptionEnabled
+  }
+
+  async setNoteEncryptionEnabled(enabled: boolean): Promise<void> {
+    const cur = await this.current()
+    if (cur.noteEncryptionEnabled === enabled) {
+      return
+    }
+    const next = new NoteSettingsDocument(
+      Date.now(),
+      cur.quickActionBarEnabled,
+      cur.folderModeEnabled,
+      cur.version,
+      true,
+      cur.appLockEnabled,
+      cur.appLockPasswordEnc,
+      enabled,
+      cur.notesTabFolderFileView
+    )
+    await this.persistLocal(next)
+    const hook = this.onNoteEncryptionEnabledChanged
+    if (hook) {
+      await hook(enabled)
+    }
+  }
+
   async setNoteQuickActionBarEnabled(enabled: boolean): Promise<void> {
     const cur = await this.current()
     if (cur.quickActionBarEnabled === enabled) {
@@ -59,7 +88,9 @@ export class NoteSettingsService {
       cur.version,
       true,
       cur.appLockEnabled,
-      cur.appLockPasswordEnc
+      cur.appLockPasswordEnc,
+      cur.noteEncryptionEnabled,
+      cur.notesTabFolderFileView
     )
     await this.persistLocal(next)
   }
@@ -76,7 +107,9 @@ export class NoteSettingsService {
       cur.version,
       true,
       cur.appLockEnabled,
-      cur.appLockPasswordEnc
+      cur.appLockPasswordEnc,
+      cur.noteEncryptionEnabled,
+      cur.notesTabFolderFileView
     )
     await this.persistLocal(next)
   }
@@ -90,7 +123,9 @@ export class NoteSettingsService {
       cur.version,
       true,
       true,
-      encryptedPassword
+      encryptedPassword,
+      cur.noteEncryptionEnabled,
+      cur.notesTabFolderFileView
     )
     await this.persistLocal(next)
   }
@@ -107,7 +142,9 @@ export class NoteSettingsService {
       cur.version,
       true,
       false,
-      ''
+      '',
+      cur.noteEncryptionEnabled,
+      cur.notesTabFolderFileView
     )
     await this.persistLocal(next)
   }
@@ -117,7 +154,14 @@ export class NoteSettingsService {
   }
 
   async applyRemoteDocument(doc: NoteSettingsDocument): Promise<void> {
+    const prev = await this.current()
     await this.persistLocal(doc)
+    if (prev.noteEncryptionEnabled !== doc.noteEncryptionEnabled) {
+      const hook = this.onNoteEncryptionEnabledChanged
+      if (hook) {
+        await hook(doc.noteEncryptionEnabled)
+      }
+    }
   }
 
   private async current(): Promise<NoteSettingsDocument> {

@@ -7,6 +7,7 @@ import { SyncConstants } from '../common/constants/SyncConstants'
 import { Logger } from '../common/utils/Logger'
 import { MarkdownUtils, shouldShowTodoNoteInHomeList } from '../common/utils/MarkdownUtils'
 import { NoteFolderTree } from '../common/utils/NoteFolderTree'
+import { NoteAssetPaths } from '../common/utils/NoteAssetPaths'
 import { NoteSortUtils } from '../common/utils/NoteSortUtils'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { IdUtils } from '../common/utils/IdUtils'
@@ -26,6 +27,7 @@ import { AppContextHolder } from './AppContextHolder'
 import { PreferencesService } from './PreferencesService'
 import { WebDAVClient } from './WebDAVClient'
 import { NoteContentEncryptionService } from './NoteContentEncryptionService'
+import { NoteSettingsService } from './NoteSettingsService'
 import { WereadImportService } from './WereadImportService'
 import { YinxiangImportService } from './YinxiangImportService'
 import { LinkExtractClient } from './LinkExtractClient'
@@ -35,6 +37,7 @@ export class NoteRepository {
   private initialized: boolean = false
   private context: common.UIAbilityContext | undefined = undefined
   private scheduleSyncHandler?: (noteId: string) => void
+  private encryptionPolicyRunning: boolean = false
   private notesVersion: number = 0
   private cachedActiveNotes?: Note[]
   private cachedAllNotes?: Note[]
@@ -1199,7 +1202,66 @@ export class NoteRepository {
     return updated
   }
 
-  /** 老版本未加密笔记：按磁盘原文加密标题/正文并写入 `rsa: true`。 */
+  /** 笔记加密开关变化后：按 enabled 对全部笔记立刻加/解密并标记待同步。历史版本目录不处理。 */
+  async applyNoteEncryptionPolicy(enabled: boolean): Promise<void> {
+    await this.init()
+    if (this.encryptionPolicyRunning) {
+      return
+    }
+    this.encryptionPolicyRunning = true
+    try {
+      const userId = await NoteContentEncryptionService.getInstance().resolveUserId()
+      if (userId === null) {
+        await this.signOutBecauseEncryptionRequiresLogin()
+        return
+      }
+      const flag = await NoteSettingsService.getInstance().getNoteEncryptionEnabled()
+      if (flag !== enabled) {
+        Logger.warn('NoteRepository',
+          `applyNoteEncryptionPolicy flag mismatch: arg=${enabled} stored=${flag}`)
+      }
+      const noteIds = await FileService.getInstance().listNoteIds()
+      let changed = false
+      for (const noteId of noteIds) {
+        try {
+          const migrated = await this.migrateNoteEncryptionIfNeeded(noteId)
+          if (migrated !== null) {
+            changed = true
+          }
+        } catch (error) {
+          Logger.warn('NoteRepository',
+            `applyNoteEncryptionPolicy noteId=${noteId} failed: ${JSON.stringify(error)}`)
+        }
+      }
+      if (changed) {
+        this.bumpVersion()
+      }
+    } finally {
+      this.encryptionPolicyRunning = false
+    }
+  }
+
+  private async signOutBecauseEncryptionRequiresLogin(): Promise<void> {
+    try {
+      await this.clearAllLocalNotes()
+    } catch (error) {
+      Logger.warn('NoteRepository',
+        `encryption policy sign-out clear notes failed: ${JSON.stringify(error)}`)
+    }
+    try {
+      await PreferencesService.getInstance().clearLoginSession()
+    } catch (error) {
+      Logger.warn('NoteRepository',
+        `encryption policy sign-out clear session failed: ${JSON.stringify(error)}`)
+    }
+    // 页面层（更多设置 / Mine）在开关操作后检测未登录并 replaceUrl Login。
+  }
+
+  /**
+   * 按当前加密开关迁移单条笔记：
+   * - 开启：未加密（rsa 缺省/0）→ 加密并写 rsa: true
+   * - 关闭：已加密 → 解密明文并清 rsa
+   */
   async migrateNoteEncryptionIfNeeded(noteId: string, rawPayload?: NoteFilePayload): Promise<Note | null> {
     await this.init()
     const payload = rawPayload ?? await FileService.getInstance().readRawParsedNote(noteId)
@@ -1217,17 +1279,62 @@ export class NoteRepository {
     if (userId === null) {
       return null
     }
+    const encryptionEnabled = await NoteSettingsService.getInstance().getNoteEncryptionEnabled()
     const encryption = NoteContentEncryptionService.getInstance()
     const rsa = rawPayload.state.rsa
     const title = rawPayload.state.title
     const content = rawPayload.content
-    const needsMigrate = encryption.needsEncryptionMigration(rsa, title, content)
-    const needsRepair = encryption.needsRsaFlagRepair(rsa, title, content)
-    if (!needsMigrate && !needsRepair) {
+
+    if (encryptionEnabled) {
+      const needsMigrate = encryption.needsEncryptionMigration(rsa, title, content)
+      const needsRepair = encryption.needsRsaFlagRepair(rsa, title, content)
+      if (!needsMigrate && !needsRepair) {
+        return null
+      }
+      const plaintextPayload =
+        await encryption.plaintextPayloadFromRaw(rawPayload, userId)
+      const now = Date.now()
+      const effectiveSyncState: NoteSyncState = syncState ?? {
+        noteId,
+        remoteModified,
+        deleted: false,
+        deletedAt: 0,
+        lastOperationAt: rawPayload.modifiedAt > 0 ? rawPayload.modifiedAt : now,
+        syncStatus: 'pending'
+      }
+      let writeNote = this.createNoteFromPayload(plaintextPayload, effectiveSyncState)
+      if (needsMigrate && scheduleSyncOnMigrate) {
+        writeNote = this.cloneNote(writeNote)
+        writeNote.syncStatus = 'pending'
+        writeNote.lastOperationAt = now
+      }
+      await FileService.getInstance().writeNoteFile(writeNote)
+      if (needsMigrate && scheduleSyncOnMigrate) {
+        await DatabaseService.getInstance().upsertSyncState(this.toSyncState(writeNote))
+        this.scheduleSyncHandler?.(noteId)
+      } else if (needsRepair) {
+        await DatabaseService.getInstance().upsertSyncState(this.toSyncState(writeNote))
+      }
+      this.bumpVersion()
+      const display = await this.noteForDisplay(this.createNoteFromPayload(plaintextPayload, effectiveSyncState))
+      display.syncStatus = writeNote.syncStatus
+      display.lastOperationAt = writeNote.lastOperationAt
+      return display
+    }
+
+    const needsDecrypt = encryption.needsDecryptionMigration(rsa, title, content)
+    if (!needsDecrypt) {
       return null
     }
-    const plaintextPayload =
-      await encryption.plaintextPayloadFromRaw(rawPayload, userId)
+    let plaintextPayload: NoteFilePayload
+    try {
+      plaintextPayload = await encryption.decryptPayloadForDisplay(rawPayload, userId)
+    } catch (error) {
+      Logger.warn('NoteRepository',
+        `decrypt migration failed noteId=${noteId}: ${JSON.stringify(error)}`)
+      return null
+    }
+    plaintextPayload.state.rsa = 0
     const now = Date.now()
     const effectiveSyncState: NoteSyncState = syncState ?? {
       noteId,
@@ -1238,20 +1345,20 @@ export class NoteRepository {
       syncStatus: 'pending'
     }
     let writeNote = this.createNoteFromPayload(plaintextPayload, effectiveSyncState)
-    if (needsMigrate && scheduleSyncOnMigrate) {
-      writeNote = this.cloneNote(writeNote)
+    writeNote = this.cloneNote(writeNote)
+    writeNote.rsa = 0
+    if (scheduleSyncOnMigrate) {
       writeNote.syncStatus = 'pending'
       writeNote.lastOperationAt = now
     }
     await FileService.getInstance().writeNoteFile(writeNote)
-    if (needsMigrate && scheduleSyncOnMigrate) {
+    if (scheduleSyncOnMigrate) {
       await DatabaseService.getInstance().upsertSyncState(this.toSyncState(writeNote))
       this.scheduleSyncHandler?.(noteId)
-    } else if (needsRepair) {
-      await DatabaseService.getInstance().upsertSyncState(this.toSyncState(writeNote))
     }
     this.bumpVersion()
     const display = await this.noteForDisplay(this.createNoteFromPayload(plaintextPayload, effectiveSyncState))
+    display.rsa = 0
     display.syncStatus = writeNote.syncStatus
     display.lastOperationAt = writeNote.lastOperationAt
     return display
@@ -1339,7 +1446,116 @@ export class NoteRepository {
     return true
   }
 
+  private correspondingFolderBodyType(note: Note): number {
+    const mermaid = FlowchartMermaidCodec.unwrapMermaidFence(note.content)
+    if (mermaid !== undefined && mermaid.length > 0) {
+      return 2
+    }
+    if (note.flowchartExt.trim().length > 0) {
+      return 2
+    }
+    return 1
+  }
+
+  /// 目录里的 type=3 标题必须等于目录名。对不上就改回正文类型，并补一份空白 type=3。
+  private async reconcileFolderBodies(): Promise<void> {
+    const files = FileService.getInstance()
+    const base = files.getNotesBaseDir()
+    const noteIds = await files.listNoteIds()
+    const groups: Map<string, Note[]> = new Map()
+    const blockedParents: Set<string> = new Set()
+    for (const noteId of noteIds) {
+      const payload = await files.readParsedNote(noteId)
+      if (!payload) {
+        continue
+      }
+      const note = this.createNoteFromPayload(payload)
+      if (note.deletedTime !== 0) {
+        continue
+      }
+      const filePath = note.filePath
+      const slash = filePath.lastIndexOf('/')
+      if (slash < 0) {
+        continue
+      }
+      const parent = filePath.substring(0, slash)
+      if (parent === base || parent.length === 0) {
+        continue
+      }
+      const rawTitle = payload.state.title
+      const undecryptable = NoteContentEncryptionService.looksLikeNoteCipher(rawTitle) &&
+        (note.title.trim().length === 0 || NoteContentEncryptionService.looksLikeNoteCipher(note.title))
+      if (note.type_ === 3 && undecryptable) {
+        blockedParents.add(parent)
+        continue
+      }
+      let list = groups.get(parent)
+      if (list === undefined) {
+        const created: Note[] = []
+        groups.set(parent, created)
+        list = created
+      }
+      list.push(note)
+    }
+    const relatives = files.listUserDirectoryRelatives()
+    for (const relative of relatives) {
+      const dirPath = `${base}/${relative}`
+      const folderName = relative.substring(relative.lastIndexOf('/') + 1)
+      let notes: Note[] = []
+      const found = groups.get(dirPath)
+      if (found !== undefined) {
+        notes = found
+      }
+      await this.reconcileOneFolder(dirPath, folderName, notes, blockedParents.has(dirPath), base)
+    }
+  }
+
+  private async reconcileOneFolder(dirPath: string, folderName: string, notes: Note[],
+    blocked: boolean, base: string): Promise<void> {
+    let hasMatching = false
+    const now = Date.now()
+    for (const note of notes) {
+      if (note.type_ !== 3) {
+        continue
+      }
+      if (note.title.trim() === folderName) {
+        hasMatching = true
+        continue
+      }
+      const updated = this.cloneNote(note)
+      updated.type_ = this.correspondingFolderBodyType(note)
+      updated.updatedAt = now
+      updated.localModified = now
+      updated.lastOperationAt = now
+      updated.syncStatus = 'pending'
+      await FileService.getInstance().writeNoteFile(updated)
+      await DatabaseService.getInstance().upsertSyncState(this.toSyncState(updated))
+      this.scheduleSyncHandler?.(updated.id)
+    }
+    if (hasMatching || blocked) {
+      return
+    }
+    const id = IdUtils.uuid()
+    const relativeDir = dirPath.startsWith(`${base}/`) ? dirPath.substring(base.length + 1) : folderName
+    const relativeFile = `${relativeDir}/${id}.md`
+    const filePath = `${dirPath}/${id}.md`
+    FileService.getInstance().rememberRelative(id, relativeFile)
+    const state = NoteStateCodec.createDefaultState(id, folderName, now, 3)
+    const note = this.createNoteFromState(state, '', {
+      noteId: id,
+      remoteModified: 0,
+      deleted: false,
+      deletedAt: 0,
+      lastOperationAt: now,
+      syncStatus: 'pending'
+    }, [], filePath, now)
+    await FileService.getInstance().writeNoteFile(note)
+    await DatabaseService.getInstance().upsertSyncState(this.toSyncState(note))
+    this.scheduleSyncHandler?.(id)
+  }
+
   private async loadAllNotes(): Promise<Note[]> {
+    await this.reconcileFolderBodies()
     const noteIds = await FileService.getInstance().listNoteIds()
     const syncStateMap = await this.loadSyncStateMap()
     if (noteIds.length === 0) {
@@ -1369,8 +1585,9 @@ export class NoteRepository {
               }
             }
             if (payload) {
-              slots[currentIndex] = await this.noteForDisplay(
+              const note = await this.noteForDisplay(
                 this.createNoteFromPayload(payload, syncStateMap.get(noteId)))
+              slots[currentIndex] = await this.keepCanonicalAssetPaths(note)
             }
           } catch (e) {
             Logger.warn('LinkExtractDebug',
@@ -1405,6 +1622,35 @@ export class NoteRepository {
       `anyJobInNotes=${withJob.length > 0} anyJobIds=${notes.filter(n => !!n.extractJobId).map(n => n.id.substring(0, 8)).slice(0, 5).join(',')}`
     )
     return notes
+  }
+
+  private async keepCanonicalAssetPaths(note: Note): Promise<Note> {
+    const content = NoteAssetPaths.canonicalizeContent(note.content)
+    const audioId = NoteAssetPaths.canonicalizeAudioId(note.audioId)
+    const imageRefs = NoteAssetPaths.canonicalizeImageRefs(note.imageRefs)
+    let refsChanged = imageRefs.length !== note.imageRefs.length
+    if (!refsChanged) {
+      for (let i = 0; i < imageRefs.length; i++) {
+        if (imageRefs[i] !== note.imageRefs[i]) {
+          refsChanged = true
+          break
+        }
+      }
+    }
+    if (content === note.content && audioId === note.audioId && !refsChanged) {
+      return note
+    }
+    const now = Date.now()
+    note.content = content
+    note.audioId = audioId
+    note.imageRefs = imageRefs
+    note.lastOperationAt = now
+    note.updatedAt = now
+    note.localModified = now
+    note.syncStatus = 'pending'
+    await FileService.getInstance().writeNoteFile(note)
+    await DatabaseService.getInstance().upsertSyncState(this.toSyncState(note))
+    return note
   }
 
   private createNullFilledArray(length: number): Array<Note | null> {

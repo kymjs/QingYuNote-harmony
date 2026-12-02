@@ -47,6 +47,15 @@ export class NoteContentEncryptionService {
     return true
   }
 
+  /** 开关关闭时：磁盘上仍是密文（`rsa != 0` 或字段像密文）需要解密落盘。 */
+  needsDecryptionMigration(rsa: number, title: string, content: string): boolean {
+    if (NoteContentEncryptionService.isRsaEncrypted(rsa)) {
+      return true
+    }
+    return NoteContentEncryptionService.looksLikeNoteCipher(title) ||
+      NoteContentEncryptionService.looksLikeNoteCipher(content)
+  }
+
   needsRsaFlagRepair(rsa: number, title: string, content: string): boolean {
     if (NoteContentEncryptionService.isRsaEncrypted(rsa)) {
       return false
