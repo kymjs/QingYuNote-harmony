@@ -1,4 +1,4 @@
-import '../common/constants/SyncConstants'
+import { SyncConstants } from '../constants/SyncConstants'
 
 const IMAGE_DIR = 'qingyu-note-image'
 const AUDIO_DIR = 'audio'
