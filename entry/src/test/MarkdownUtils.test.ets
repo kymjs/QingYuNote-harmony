@@ -17,6 +17,33 @@ export default function markdownUtilsTest() {
       expect(blocks[1].content).assertEqual('普通段落')
     })
 
+    it('should preserve leading spaces on every paragraph', 0, () => {
+      const blocks = MarkdownUtils.parseBlocks('  a\n\n  b')
+      expect(blocks.length).assertEqual(2)
+      expect(blocks[0].type).assertEqual('paragraph')
+      expect(blocks[0].content).assertEqual('  a')
+      expect(blocks[0].inlines[0].content).assertEqual('  a')
+      expect(blocks[1].type).assertEqual('paragraph')
+      expect(blocks[1].content).assertEqual('  b')
+      expect(blocks[1].inlines[0].content).assertEqual('  b')
+    })
+
+    it('should strip trailing spaces but keep leading spaces on paragraph', 0, () => {
+      const blocks = MarkdownUtils.parseBlocks('  hello  ')
+      expect(blocks.length).assertEqual(1)
+      expect(blocks[0].type).assertEqual('paragraph')
+      expect(blocks[0].content).assertEqual('  hello')
+    })
+
+    it('should preserve leading spaces on quote after marker', 0, () => {
+      // `>` plus one optional syntax space are consumed; remaining indent kept.
+      const blocks = MarkdownUtils.parseBlocks('>   quoted')
+      expect(blocks.length).assertEqual(1)
+      expect(blocks[0].type).assertEqual('quote')
+      expect(blocks[0].content).assertEqual('  quoted')
+      expect(blocks[0].inlines[0].content).assertEqual('  quoted')
+    })
+
     it('should parse heading levels 1 through 6', 0, () => {
       const src = '# H1\n## H2\n### H3\n#### H4\n##### H5\n###### H6'
       const blocks = MarkdownUtils.parseBlocks(src)

@@ -562,15 +562,21 @@ export class NoteStateCodec {
     return Array.from(refs).sort()
   }
 
-  /** 彻底删除笔记时合并正文 Markdown 与 NOTE_STATE 中的图片引用。 */
-  static collectImageRefsForDeletion(rawContent: string, fallbackNoteId: string = ''): string[] {
-    const parsed = NoteStateCodec.parseNoteFile(rawContent, fallbackNoteId)
-    const refs = new Set<string>(NoteStateCodec.extractImageRefs(parsed.content))
-    for (const ref of parsed.state.imageRefs) {
-      if (ref.length > 0) {
-        refs.add(ref)
+  /** 同步上下行：正文提取 ∪ NOTE_STATE image_refs，避免只信陈旧 state 漏图。 */
+  static mergeImageRefs(content: string, stateImageRefs: string[]): string[] {
+    const refs = new Set<string>(NoteStateCodec.extractImageRefs(content))
+    for (const ref of stateImageRefs) {
+      const trimmed = ref.trim()
+      if (trimmed.length > 0) {
+        refs.add(trimmed)
       }
     }
     return Array.from(refs).sort()
+  }
+
+  /** 彻底删除笔记时合并正文 Markdown 与 NOTE_STATE 中的图片引用。 */
+  static collectImageRefsForDeletion(rawContent: string, fallbackNoteId: string = ''): string[] {
+    const parsed = NoteStateCodec.parseNoteFile(rawContent, fallbackNoteId)
+    return NoteStateCodec.mergeImageRefs(parsed.content, parsed.state.imageRefs)
   }
 }

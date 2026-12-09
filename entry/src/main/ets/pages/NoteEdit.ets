@@ -14,6 +14,8 @@ import {
   buildEditorLinkInsertDialogContent,
   type EditorLinkInsertDialogParams
 } from '../dialogs/EditorLinkInsertDialog'
+import { showEditorHeadingPickerDialog } from '../dialogs/EditorHeadingPickerDialog'
+import { showEditorFontColorPickerDialog } from '../dialogs/EditorFontColorPickerDialog'
 import type { Note } from '../common/model/Note'
 import { isExtractStatusPending } from '../common/model/Note'
 import { NoteRepository } from '../services/NoteRepository'
@@ -75,6 +77,7 @@ import { NoteEditSharePreviewOverlay } from '../components/NoteEditSharePreviewO
 import { type NoteEditorEntryAction } from '../common/model/NoteEditorEntryAction'
 import { maybeShowMembershipExpiryReminderDialog } from '../common/utils/MembershipExpiryReminderNavigation'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
+import { copyTextToClipboard, createWebShareLink } from '../common/utils/NoteWebShareFlow'
 import { ShareCardTheme, ShareCardTone, ShareThemeColors } from '../share/ShareTheme'
 import {
   NoteShareExportCard,
@@ -172,6 +175,9 @@ struct NoteEdit {
   private lastKeyboardHeightPx: number = 0
   /** 正文上次已知光标位置；点击快捷栏时 TextArea 失焦，getCaretOffset 常误报文末。 */
   private contentCaretIndex: number = 0
+  /** 正文选区起止（含折叠）；字体颜色等需包住选区时使用。 */
+  private contentSelectionStart: number = 0
+  private contentSelectionEnd: number = 0
   private previousContent: string = ''
   /** 程序化插入期间勿用控制器同步光标（避免把缓存覆盖成文末）。 */
   private suppressContentCaretSync: boolean = false
@@ -486,10 +492,17 @@ struct NoteEdit {
   private buildToolbarMoreMenuItems(): Array<MenuElement> {
     const items: Array<MenuElement> = [
       {
-        value: EditorUiStrings.loc('分享', 'Share', '共有'),
+        value: EditorUiStrings.loc('分享图片', 'Share image', '画像を共有'),
         symbolIcon: new SymbolGlyphModifier($r('sys.symbol.share')),
         action: (): void => {
           void this.runShareNote()
+        }
+      },
+      {
+        value: EditorUiStrings.loc('网页分享', 'Web share', 'Web共有'),
+        symbolIcon: new SymbolGlyphModifier($r('sys.symbol.link')),
+        action: (): void => {
+          void this.runWebShareNote()
         }
       }
     ]
@@ -693,8 +706,12 @@ struct NoteEdit {
   private rememberContentCaret(selectionStart: number, selectionEnd: number): void {
     const end = selectionEnd >= 0 ? selectionEnd : selectionStart
     const start = selectionStart >= 0 ? selectionStart : end
-    const index = end >= start ? end : start
-    this.contentCaretIndex = Math.max(0, Math.min(index, this.content.length))
+    const lo = Math.min(start, end)
+    const hi = Math.max(start, end)
+    const len = this.content.length
+    this.contentSelectionStart = Math.max(0, Math.min(lo, len))
+    this.contentSelectionEnd = Math.max(0, Math.min(hi, len))
+    this.contentCaretIndex = this.contentSelectionEnd
   }
 
   /**
@@ -710,7 +727,7 @@ struct NoteEdit {
         this.rememberContentCaret(start, end)
       }
     } catch (_) {
-      // 保留 contentCaretIndex
+      // 保留 contentCaretIndex / selection
     }
   }
 
@@ -718,11 +735,21 @@ struct NoteEdit {
     return Math.max(0, Math.min(this.contentCaretIndex, this.content.length))
   }
 
+  private currentContentSelectionStart(): number {
+    return Math.max(0, Math.min(this.contentSelectionStart, this.content.length))
+  }
+
+  private currentContentSelectionEnd(): number {
+    return Math.max(0, Math.min(this.contentSelectionEnd, this.content.length))
+  }
+
   private scheduleApplyCaret(caret: number, textLength?: number): void {
     const len = textLength !== undefined ? textLength : this.content.length
     const pos = Math.max(0, Math.min(caret, len))
     this.pendingInsertCaret = pos
     this.contentCaretIndex = pos
+    this.contentSelectionStart = pos
+    this.contentSelectionEnd = pos
     const apply = (): void => {
       const maxLen = textLength !== undefined ? textLength : this.content.length
       const target = Math.max(0, Math.min(this.pendingInsertCaret, maxLen))
@@ -775,6 +802,8 @@ struct NoteEdit {
 
     this.suppressContentCaretSync = true
     this.contentCaretIndex = caret
+    this.contentSelectionStart = caret
+    this.contentSelectionEnd = caret
     this.content = newText
     this.bumpEditorRefresh()
     this.scheduleApplyCaret(caret, newText.length)
@@ -879,6 +908,14 @@ struct NoteEdit {
       this.insertMermaidTemplate(MermaidTemplates.DEFAULT_KIND)
       return
     }
+    if (action === 'heading') {
+      void this.openHeadingPickerAndApply()
+      return
+    }
+    if (action === 'fontColor') {
+      void this.openFontColorPickerAndApply()
+      return
+    }
     const caret = this.currentContentCaret()
     let result: EditorInsertResult
     switch (action) {
@@ -933,6 +970,43 @@ struct NoteEdit {
       default:
         return
     }
+    this.applyContentInsert(result)
+  }
+
+  private async openHeadingPickerAndApply(): Promise<void> {
+    this.captureContentCaretFromSelection()
+    const caret = this.currentContentCaret()
+    const snapshotText = this.content
+    const selectedLevel = EditorMarkdownInsert.headingLevelAtCaret(snapshotText, caret)
+    const ui = this.getUIContext()
+    const level = await showEditorHeadingPickerDialog(
+      ui,
+      selectedLevel > 5 ? -1 : selectedLevel
+    )
+    if (level === null) {
+      return
+    }
+    const result = EditorMarkdownInsert.setHeadingLevel(snapshotText, caret, level)
+    this.applyContentInsert(result)
+  }
+
+  private async openFontColorPickerAndApply(): Promise<void> {
+    this.captureContentCaretFromSelection()
+    const snapshotText = this.content
+    const selStart = this.currentContentSelectionStart()
+    const selEnd = this.currentContentSelectionEnd()
+    const ui = this.getUIContext()
+    const hex = await showEditorFontColorPickerDialog(ui)
+    if (hex === null) {
+      return
+    }
+    const result = EditorMarkdownInsert.wrapFontColor(
+      snapshotText,
+      selStart,
+      selEnd,
+      hex,
+      '文字'
+    )
     this.applyContentInsert(result)
   }
 
@@ -2432,6 +2506,27 @@ struct NoteEdit {
 
   private shareAvatarUrlTrim(): string {
     return (this.shareProfile?.avatar_url ?? '').trim()
+  }
+
+  /** 会员网页分享：上传快照并复制链接。 */
+  private async runWebShareNote(): Promise<void> {
+    if (this.noteId.length === 0) {
+      this.showPreviewMessage(EditorUiStrings.loc('请先保存笔记', 'Save the note first', '先にノートを保存してください'))
+      return
+    }
+    if (!(await ensureAiMembershipAccess(this.getUIContext()))) {
+      return
+    }
+    this.showPreviewMessage(EditorUiStrings.loc('正在创建网页分享…', 'Creating web share…', 'Web共有を作成中…'))
+    const url = await createWebShareLink(this.noteId, this.title, this.content)
+    if (url.length === 0) {
+      this.showPreviewMessage(EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
+      return
+    }
+    const ok = await copyTextToClipboard(url)
+    this.showPreviewMessage(ok
+      ? EditorUiStrings.loc('网页分享链接已复制，审核通过后可公开访问', 'Link copied; visible after review', 'リンクをコピーしました。審査後に公開されます')
+      : url)
   }
 
   /** 通过分享预览保存或分享长图。 */

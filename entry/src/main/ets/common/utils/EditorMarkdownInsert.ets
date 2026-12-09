@@ -11,6 +11,17 @@ export interface EditorTextDiff {
 }
 
 export class EditorMarkdownInsert {
+  /** 字体颜色色板（与 UI 色块顺序一致）。 */
+  static readonly FONT_COLOR_PALETTE: string[] = [
+    '#E5E6E9',
+    '#BBBFC4',
+    '#F76964',
+    '#FFA53D',
+    '#FFE928',
+    '#62D256',
+    '#9EBBFE',
+    '#C4A4FA'
+  ]
   /** 计算 oldText → newText 的最小替换区间，供 TextAreaController 增量插入。 */
   static computeTextDiff(oldText: string, newText: string): EditorTextDiff {
     let prefix = 0
@@ -165,5 +176,61 @@ export class EditorMarkdownInsert {
     const insert = `[${label}](${url})`
     const newText = text.substring(0, start) + insert + text.substring(end)
     return { text: newText, caret: start + insert.length }
+  }
+
+  /** 当前行标题级别：无标记为 0，`# `…`###### ` 为 1–6。 */
+  static headingLevelAtCaret(text: string, caret: number): number {
+    const cursor = Math.max(0, Math.min(caret, text.length))
+    const lineStart = EditorMarkdownInsert.lineStart(text, cursor)
+    const lineEnd = EditorMarkdownInsert.lineEnd(text, cursor)
+    const line = text.substring(lineStart, lineEnd)
+    const match = line.match(/^(#{1,6})\s/)
+    if (match === null || match[1] === undefined) {
+      return 0
+    }
+    return match[1].length
+  }
+
+  /** 将当前行标题设为 level（0=正文，1–5=对应 # 数，均带空格）。 */
+  static setHeadingLevel(text: string, caret: number, level: number): EditorInsertResult {
+    const clamped = Math.max(0, Math.min(level, 5))
+    const cursor = Math.max(0, Math.min(caret, text.length))
+    const lineStart = EditorMarkdownInsert.lineStart(text, cursor)
+    const lineEnd = EditorMarkdownInsert.lineEnd(text, cursor)
+    const line = text.substring(lineStart, lineEnd)
+    const existing = line.match(/^(#{1,6})\s?/)
+    const oldPrefixLen = existing !== null && existing[0] !== undefined ? existing[0].length : 0
+    const body = line.substring(oldPrefixLen)
+    let newPrefix = ''
+    if (clamped > 0) {
+      newPrefix = '#'.repeat(clamped) + ' '
+    }
+    const newLine = newPrefix + body
+    const newText = text.substring(0, lineStart) + newLine + text.substring(lineEnd)
+    const delta = newPrefix.length - oldPrefixLen
+    const newCaret = Math.max(0, Math.min(cursor + delta, newText.length))
+    return { text: newText, caret: newCaret }
+  }
+
+  /**
+   * 用 `<font color="HEX">…</font>` 包裹选区；无选区则插入占位「文字」。
+   * 光标落在闭合标签前（文字后方）。
+   */
+  static wrapFontColor(
+    text: string,
+    caretStart: number,
+    caretEnd: number,
+    colorHex: string,
+    placeholder: string = '文字'
+  ): EditorInsertResult {
+    const start = caretStart >= 0 ? caretStart : text.length
+    const end = caretEnd >= 0 ? caretEnd : text.length
+    const left = `<font color="${colorHex}">`
+    const right = '</font>'
+    const inner = start < end ? text.substring(start, end) : placeholder
+    const insert = left + inner + right
+    const newText = text.substring(0, start) + insert + text.substring(end)
+    const newCaret = start + left.length + inner.length
+    return { text: newText, caret: newCaret }
   }
 }

@@ -2,6 +2,7 @@ import { fileUri } from '@kit.CoreFileKit'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { PageCloseGuard } from '../common/utils/PageCloseGuard'
 import { ImageCacheService } from '../services/ImageCacheService'
+import { normalizeMarkdownImageDestination } from '../common/utils/MarkdownImageDestination'
 
 interface NoteImageGalleryParams {
   imagesJson?: string
@@ -113,20 +114,26 @@ struct NoteImageGallery {
   }
 
   private resolveLocalImageAbsPath(src: string): string {
-    if (src.startsWith('file://')) {
-      return src.replace('file://', '')
+    const normalized = normalizeMarkdownImageDestination(src)
+    if (normalized.startsWith('file://')) {
+      return normalized.replace('file://', '')
     }
-    if (src.startsWith('/')) {
-      return src
+    if (normalized.startsWith('/')) {
+      return normalized
     }
-    return `${this.filesDir}/${src}`
+    return `${this.filesDir}/${normalized}`
   }
 
   private resolveImageSrc(src: string): string {
-    if (src.startsWith('http://') || src.startsWith('https://')) {
-      return src
+    const normalized = normalizeMarkdownImageDestination(src)
+    if (normalized.length === 0) {
+      return ''
     }
-    return fileUri.getUriFromPath(this.resolveLocalImageAbsPath(src))
+    const lower = normalized.toLowerCase()
+    if (lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('data:')) {
+      return normalized
+    }
+    return fileUri.getUriFromPath(this.resolveLocalImageAbsPath(normalized))
   }
 
   private handleToolbarBack(): void {

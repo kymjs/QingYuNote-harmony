@@ -1,18 +1,24 @@
 import { AppContextHolder } from '../services/AppContextHolder'
 import { LocaleService, APP_LOCALE_REVISION_KEY } from '../services/LocaleService'
 import { PreferencesService } from '../services/PreferencesService'
+import { NoteApiClient, ProfileBody } from '../services/NoteApiClient'
 import { PageCloseGuard } from '../common/utils/PageCloseGuard'
 import { Logger } from '../common/utils/Logger'
 import { SyncConstants } from '../common/constants/SyncConstants'
 import {
   NoteSettingsChangedEventPayload
 } from '../services/NoteSettingsService'
+import {
+  enforceNoteEncryptionEnabledIfNonMember,
+  isQingyuMemberProfile
+} from '../common/utils/NoteEncryptionMembership'
 
 @Entry
 @Component
 struct MoreSettings {
   @StorageProp(APP_LOCALE_REVISION_KEY) @Watch('onLocaleChanged') localeRevision: number = 0
   @State noteEncryptionEnabled: boolean = true
+  @State isMember: boolean = false
   @State ready: boolean = false
   @State busy: boolean = false
   private closeGuard = new PageCloseGuard()
@@ -75,11 +81,33 @@ struct MoreSettings {
     return false
   }
 
+  private async resolveProfile(): Promise<ProfileBody | null> {
+    let profile: ProfileBody | null = null
+    try {
+      const cached = await PreferencesService.getInstance().getCachedUserProfile()
+      if (cached !== null) {
+        profile = cached as ProfileBody
+      }
+    } catch (_) {
+    }
+    try {
+      const remote = await NoteApiClient.getInstance().fetchProfile()
+      if (remote !== null) {
+        profile = remote
+      }
+    } catch (_) {
+    }
+    return profile
+  }
+
   private async load(): Promise<void> {
     if (!(await this.ensureLoggedInOrRedirect())) {
       return
     }
+    const profile = await this.resolveProfile()
+    await enforceNoteEncryptionEnabledIfNonMember(profile, false)
     const encryption = await PreferencesService.getInstance().getNoteEncryptionEnabled()
+    this.isMember = isQingyuMemberProfile(profile)
     this.noteEncryptionEnabled = encryption
     this.ready = true
   }
@@ -93,7 +121,7 @@ struct MoreSettings {
   }
 
   private async setEncryption(value: boolean): Promise<void> {
-    if (this.busy || !this.ready) {
+    if (this.busy || !this.ready || !this.isMember) {
       return
     }
     if (!(await this.ensureLoggedInOrRedirect())) {
@@ -187,19 +215,21 @@ struct MoreSettings {
 
       Scroll() {
         Column() {
-          Column({ space: 0 }) {
-            this.encryptionRow()
+          if (this.isMember) {
+            Column({ space: 0 }) {
+              this.encryptionRow()
+            }
+            .width('100%')
+            .backgroundColor($r('app.color.card_background'))
+            .borderRadius($r('app.float.card_radius'))
+            .border({ width: 1, color: $r('app.color.card_border') })
+            .shadow({
+              radius: 20,
+              color: $r('app.color.shadow_color'),
+              offsetX: 0,
+              offsetY: 4
+            })
           }
-          .width('100%')
-          .backgroundColor($r('app.color.card_background'))
-          .borderRadius($r('app.float.card_radius'))
-          .border({ width: 1, color: $r('app.color.card_border') })
-          .shadow({
-            radius: 20,
-            color: $r('app.color.shadow_color'),
-            offsetX: 0,
-            offsetY: 4
-          })
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)

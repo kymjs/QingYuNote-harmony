@@ -15,6 +15,8 @@ export type EditorQuickActionType =
   | 'hr'
   | 'orderedList'
   | 'bulletList'
+  | 'heading'
+  | 'fontColor'
   | 'bold'
   | 'strike'
   | 'italic'
@@ -36,7 +38,7 @@ export struct EditorQuickActionBar {
   private static readonly BAR_HEIGHT: number = 40
   private static readonly SLOT_SIZE: number = 40
   private static readonly BAR_PADDING_H: number = 0
-  private static readonly ICON_COUNT: number = 11
+  private static readonly ICON_COUNT: number = 13
   private static readonly ICON_VISUAL_SIZE: number = EditorQuickActionBar.SLOT_SIZE * 0.7
   /** 加粗/斜体/删除线图标视觉缩小 15%，点击区域仍用 ICON_VISUAL_SIZE 计算。 */
   private static readonly ICON_VISUAL_SIZE_COMPACT: number =
@@ -184,6 +186,8 @@ export struct EditorQuickActionBar {
       this.buildSymbolIcon('hr', $r('sys.symbol.minus'), hPad)
       this.buildSymbolIcon('orderedList', $r('sys.symbol.list_number'), hPad)
       this.buildSymbolIcon('bulletList', $r('sys.symbol.list_bullet'), hPad)
+      this.buildSymbolIcon('heading', $r('sys.symbol.character'), hPad)
+      this.buildSymbolIcon('fontColor', $r('sys.symbol.paintbrush_fill'), hPad)
       this.buildSymbolIcon('bold', $r('sys.symbol.bold'), hPad)
       this.buildSymbolIcon('strike', $r('sys.symbol.strikethrough'), hPad)
       this.buildSymbolIcon('italic', $r('sys.symbol.italic'), hPad)
@@ -207,6 +211,8 @@ export struct EditorQuickActionBar {
         this.buildSymbolIcon('hr', $r('sys.symbol.minus'), hPad)
         this.buildSymbolIcon('orderedList', $r('sys.symbol.list_number'), hPad)
         this.buildSymbolIcon('bulletList', $r('sys.symbol.list_bullet'), hPad)
+        this.buildSymbolIcon('heading', $r('sys.symbol.character'), hPad)
+        this.buildSymbolIcon('fontColor', $r('sys.symbol.paintbrush_fill'), hPad)
         this.buildSymbolIcon('bold', $r('sys.symbol.bold'), hPad)
         this.buildSymbolIcon('strike', $r('sys.symbol.strikethrough'), hPad)
         this.buildSymbolIcon('italic', $r('sys.symbol.italic'), hPad)

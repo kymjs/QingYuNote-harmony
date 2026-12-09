@@ -1286,9 +1286,7 @@ export class SyncService {
   }
 
   private async syncImagesForNote(note: Note, content: string): Promise<void> {
-    const imageRefs = note.imageRefs.length > 0
-      ? note.imageRefs
-      : NoteStateCodec.extractImageRefs(content)
+    const imageRefs = NoteStateCodec.mergeImageRefs(content, note.imageRefs)
     if (imageRefs.length === 0) {
       return
     }
@@ -1367,9 +1365,7 @@ export class SyncService {
 
   private async downloadImagesForNote(noteId: string, content: string): Promise<void> {
     const parsed = NoteStateCodec.parseNoteFile(content, noteId)
-    const imageRefs = parsed.state.imageRefs.length > 0
-      ? parsed.state.imageRefs
-      : NoteStateCodec.extractImageRefs(parsed.content)
+    const imageRefs = NoteStateCodec.mergeImageRefs(parsed.content, parsed.state.imageRefs)
     if (imageRefs.length === 0) {
       return
     }

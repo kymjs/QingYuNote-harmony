@@ -23,6 +23,7 @@ import {
 import { navigateToBindPhoneIfNeeded } from '../common/utils/BindPhoneNavigation'
 import { maybeShowReferralInviteDialog } from '../common/utils/ReferralInviteNavigation'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
+import { enforceNoteEncryptionEnabledIfNonMember } from '../common/utils/NoteEncryptionMembership'
 import { AppContextHolder } from '../services/AppContextHolder'
 import { PreferencesService } from '../services/PreferencesService'
 import { NoteRepository } from '../services/NoteRepository'
@@ -415,6 +416,9 @@ struct MainShell {
         Logger.info('DashStats',
           `profile name=${name.length > 0 ? name : '(empty)'} ` +
           `UI-bind note=${this.noteCount} todo=${this.todoCount} tags=${this.tagCount} graphCount=${this.graphCount}`)
+        if (profile !== null) {
+          void enforceNoteEncryptionEnabledIfNonMember(profile, false)
+        }
 
         this.cloudConfigured = await this.resolveCloudConfigured()
         if (generation !== this.reloadGeneration) {

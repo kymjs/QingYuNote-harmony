@@ -22,6 +22,7 @@ import {
 import { showAppearancePickerDialog } from '../../dialogs/AppearancePickerDialog'
 import { AppLockService } from '../../services/AppLockService'
 import { BiometricLockService } from '../../services/BiometricLockService'
+import { enforceNoteEncryptionEnabledIfNonMember } from '../../common/utils/NoteEncryptionMembership'
 
 const ACCENT = '#0DAA4A'
 const CARD_RADIUS = 16
@@ -265,6 +266,9 @@ export struct DashboardMineTab {
     this.biometricEnabled = biometricEnabled
     this.avatarLoadFailed = false
     this.loading = false
+    if (profile !== null) {
+      void enforceNoteEncryptionEnabledIfNonMember(profile, false)
+    }
   }
 
   private onOffCaption(enabled: boolean): string {

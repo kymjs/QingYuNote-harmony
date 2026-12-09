@@ -1,7 +1,8 @@
 import type { EditorInsertResult } from './EditorMarkdownInsert'
+import { sanitizeMarkdownImageDestination } from './MarkdownImageDestination'
 
 export type MarkdownInlineType =
-  'text' | 'bold' | 'italic' | 'strikethrough' | 'inline_code' | 'link' | 'image' | 'math_inline'
+  'text' | 'bold' | 'italic' | 'strikethrough' | 'inline_code' | 'link' | 'image' | 'math_inline' | 'font_color'
 
 export interface MarkdownInline {
   type: MarkdownInlineType
@@ -37,7 +38,7 @@ export interface LinkSummaryParts {
 }
 
 interface MarkdownToken {
-  type: 'bold' | 'italic' | 'strikethrough' | 'inline_code' | 'link' | 'image' | 'math_inline'
+  type: 'bold' | 'italic' | 'strikethrough' | 'inline_code' | 'link' | 'image' | 'math_inline' | 'font_color'
   index: number
   marker: string
 }
@@ -118,6 +119,7 @@ export class MarkdownUtils {
       .replace(/~~([^~]+)~~/g, '$1')
       .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/<font\s+color\s*=\s*["']?[^"'>]+["']?\s*>([\s\S]*?)<\/font>/gi, '$1')
       .replace(/^[-*+]\s+/gm, '')
       .replace(/^\[[ -]\]\s?/gm, '')
       .replace(/^☐\s?/gm, '')
@@ -380,9 +382,10 @@ export class MarkdownUtils {
       if (paragraphLines.length === 0) {
         return
       }
-      const text = paragraphLines.join('\n').trim()
+      // Keep leading spaces; only strip trailing whitespace.
+      const text = paragraphLines.join('\n').trimEnd()
       paragraphLines.length = 0
-      if (text.length === 0) {
+      if (text.trim().length === 0) {
         return
       }
       blocks.push({
@@ -398,9 +401,10 @@ export class MarkdownUtils {
       if (quoteLines.length === 0) {
         return
       }
-      const text = quoteLines.join('\n').trim()
+      // Keep leading spaces; only strip trailing whitespace.
+      const text = quoteLines.join('\n').trimEnd()
       quoteLines.length = 0
-      if (text.length === 0) {
+      if (text.trim().length === 0) {
         return
       }
       blocks.push({
@@ -544,7 +548,7 @@ export class MarkdownUtils {
           content: imageMatch[1] ?? '',
           inlines: [],
           items: [],
-          language: imageMatch[2] ?? ''
+          language: sanitizeMarkdownImageDestination(imageMatch[2] ?? '')
         })
         continue
       }
@@ -761,7 +765,7 @@ export class MarkdownUtils {
         MarkdownUtils.pushInline(inlines, {
           type: 'image',
           content: content.slice(nextToken.index + 2, labelEnd),
-          href: content.slice(labelEnd + 2, hrefEnd).trim()
+          href: sanitizeMarkdownImageDestination(content.slice(labelEnd + 2, hrefEnd))
         })
         cursor = hrefEnd + 1
         continue
@@ -784,6 +788,33 @@ export class MarkdownUtils {
           href: content.slice(labelEnd + 2, hrefEnd).trim()
         })
         cursor = hrefEnd + 1
+        continue
+      }
+      if (nextToken.type === 'font_color') {
+        const openEnd = content.indexOf('>', nextToken.index)
+        const lower = content.toLowerCase()
+        const closeIndex = openEnd === -1 ? -1 : lower.indexOf('</font>', openEnd + 1)
+        if (openEnd === -1 || closeIndex === -1) {
+          MarkdownUtils.pushInline(inlines, {
+            type: 'text',
+            content: content.slice(nextToken.index, nextToken.index + 1),
+            href: ''
+          })
+          cursor = nextToken.index + 1
+          continue
+        }
+        const openTag = content.slice(nextToken.index, openEnd + 1)
+        const colorMatch = openTag.match(/color\s*=\s*["']?(#[A-Fa-f0-9]{3,8}|[A-Fa-f0-9]{3,8})["']?/i)
+        let color = colorMatch !== null && colorMatch[1] !== undefined ? colorMatch[1] : ''
+        if (color.length > 0 && !color.startsWith('#')) {
+          color = `#${color}`
+        }
+        MarkdownUtils.pushInline(inlines, {
+          type: 'font_color',
+          content: content.slice(openEnd + 1, closeIndex),
+          href: color
+        })
+        cursor = closeIndex + '</font>'.length
         continue
       }
 
@@ -820,7 +851,7 @@ export class MarkdownUtils {
   private static findNextToken(content: string, from: number): MarkdownToken | null {
     let nextToken: MarkdownToken | null = null
 
-    const updateCandidate = (type: 'bold' | 'italic' | 'strikethrough' | 'inline_code' | 'link' | 'image' | 'math_inline',
+    const updateCandidate = (type: 'bold' | 'italic' | 'strikethrough' | 'inline_code' | 'link' | 'image' | 'math_inline' | 'font_color',
       index: number, marker: string): void => {
       if (index === -1) {
         return
@@ -839,6 +870,10 @@ export class MarkdownUtils {
     }
     updateCandidate('image', content.indexOf('![', from), '![')
     updateCandidate('link', content.indexOf('[', from), '[')
+    const fontIndex = content.toLowerCase().indexOf('<font', from)
+    if (fontIndex !== -1) {
+      updateCandidate('font_color', fontIndex, '<font')
+    }
     updateCandidate('bold', content.indexOf('**', from), '**')
     updateCandidate('bold', content.indexOf('__', from), '__')
     updateCandidate('strikethrough', content.indexOf('~~', from), '~~')
@@ -928,12 +963,13 @@ export class MarkdownUtils {
   private static containsInlineMarkers(content: string): boolean {
     return content.includes('`') || content.includes('```') || content.includes('![') || content.includes('[') || content.includes('*') || content.includes('_')
       || content.includes('~') || content.includes('$') || content.includes('\\(')
+      || content.toLowerCase().includes('<font')
   }
 
   private static containsMarkdownMarkers(content: string): boolean {
     return content.includes('`') || content.includes('#') || content.includes('>') || content.includes('[')
       || content.includes('*') || content.includes('_') || content.includes('~') || content.includes('-')
-      || content.includes('!')
+      || content.includes('!') || content.toLowerCase().includes('<font')
   }
 
   private static normalizeWhitespace(content: string): string {

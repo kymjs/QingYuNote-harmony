@@ -571,10 +571,12 @@ export class NoteRepository {
       patch.skipTitleAutoFill === true && nextTitle.length === 0 ? '' :
         nextTitle.length > 0 ? nextTitle : MarkdownUtils.extractTitle(nextContent)
     const nextSummary = MarkdownUtils.summary(nextContent)
+    const nextImageRefs = NoteStateCodec.extractImageRefs(nextContent)
     const contentChanged = nextContent !== existing.content
     const titleChanged = resolvedTitle !== existing.title
     const summaryChanged = nextSummary !== existing.summary
     const tagsChanged = !this.areTagsEqual(nextTags, existing.tags)
+    const imageRefsChanged = !this.areTagsEqual(nextImageRefs, existing.imageRefs)
     const parentIdChanged = nextParentId !== existing.parentId
     const nextAudioId = patch.audioId !== undefined ? patch.audioId : existing.audioId
     const audioIdChanged = nextAudioId !== existing.audioId
@@ -603,7 +605,8 @@ export class NoteRepository {
     const nextTodoReminderMinutes =
       patch.todoReminderMinutes !== undefined ? patch.todoReminderMinutes : existing.todoReminderMinutes
     const todoReminderMinutesChanged = nextTodoReminderMinutes !== existing.todoReminderMinutes
-    if (!contentChanged && !titleChanged && !summaryChanged && !tagsChanged && !parentIdChanged && !audioIdChanged &&
+    if (!contentChanged && !titleChanged && !summaryChanged && !tagsChanged && !imageRefsChanged &&
+      !parentIdChanged && !audioIdChanged &&
       !sourceUrlChanged && !voiceSummaryChanged && !voiceSegmentsChanged && !voiceStatusChanged && !isFavoriteChanged &&
       !isTodoChanged && !startTimeChanged && !endTimeChanged && !todoPriorityChanged && !todoStatusChanged &&
       !todoReminderMinutesChanged) {
@@ -624,6 +627,7 @@ export class NoteRepository {
     updated.tags = [...nextTags]
     updated.parentId = nextParentId
     updated.summary = nextSummary
+    updated.imageRefs = [...nextImageRefs]
     updated.audioId = nextAudioId
     updated.sourceUrl = nextSourceUrl
     updated.voiceSummary = nextVoiceSummary

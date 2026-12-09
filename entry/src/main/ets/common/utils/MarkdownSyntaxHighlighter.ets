@@ -1,5 +1,5 @@
 export type MarkdownSyntaxTokenType =
-  'plain' | 'h1' | 'heading' | 'quote' | 'bold' | 'italic' | 'strike' | 'code' | 'fence' | 'linkUrl'
+  'plain' | 'h1' | 'heading' | 'quote' | 'bold' | 'italic' | 'strike' | 'code' | 'fence' | 'linkUrl' | 'fontColor'
 
 export interface MarkdownSyntaxToken {
   start: number
@@ -84,6 +84,7 @@ export class MarkdownSyntaxHighlighter {
     markPairs(/\*\*[^*\n]+?\*\*/g, 'bold')
     markPairs(/~~[^~\n]+?~~/g, 'strike')
     markPairs(/`[^`\n]+?`/g, 'code')
+    markPairs(/<font\s+color\s*=\s*["']?[^"'>]+["']?\s*>[\s\S]*?<\/font>/gi, 'fontColor')
 
     const italicRe = /\*[^*\n]+?\*/g
     let im = italicRe.exec(text)

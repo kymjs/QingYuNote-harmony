@@ -1468,6 +1468,115 @@ export class NoteApiClient {
   }
 
   /**
+   * POST /api/v1/me/shares/assets：上传网页分享内嵌图，成功返回 url。
+   */
+  async uploadShareAsset(localPath: string): Promise<string> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return ''
+    }
+    let sz = 0
+    try {
+      sz = fs.statSync(localPath).size
+    } catch (_e) {
+      return ''
+    }
+    if (sz <= 0) {
+      return ''
+    }
+    const buf = new ArrayBuffer(sz)
+    try {
+      const f = fs.openSync(localPath, fs.OpenMode.READ_ONLY)
+      try {
+        fs.readSync(f.fd, buf)
+      } finally {
+        fs.closeSync(f)
+      }
+    } catch (_e) {
+      return ''
+    }
+    const mime = NoteApiClient.guessMimeForAvatarPath(localPath)
+    const boundary = `----NoteShareAsset${Date.now()}`
+    const body = NoteApiClient.buildAvatarMultipartBody(buf, mime, boundary)
+    const req = http.createHttp()
+    try {
+      const resp = await req.request(this.joinUrl('/api/v1/me/shares/assets'), {
+        method: http.RequestMethod.POST,
+        header: {
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${tok}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`
+        },
+        extraData: body,
+        expectDataType: http.HttpDataType.STRING,
+        connectTimeout: 60000,
+        readTimeout: 120000
+      })
+      const code = resp.responseCode
+      const text = (resp.result as string) ?? ''
+      if (code < 200 || code >= 300) {
+        return ''
+      }
+      const parsed = JSON.parse(text) as Record<string, Object>
+      const url = `${parsed['url'] ?? ''}`.trim()
+      return url
+    } catch (_e) {
+      return ''
+    } finally {
+      req.destroy()
+    }
+  }
+
+  /**
+   * POST /api/v1/me/shares：创建网页分享，成功返回 share_url。
+   */
+  async createNoteWebShare(
+    noteId: string,
+    title: string,
+    contentMd: string,
+    assets: Array<Record<string, string>>
+  ): Promise<string> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return ''
+    }
+    const req = http.createHttp()
+    try {
+      const resp = await req.request(this.joinUrl('/api/v1/me/shares'), {
+        method: http.RequestMethod.POST,
+        header: {
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${tok}`,
+          'Content-Type': 'application/json'
+        },
+        extraData: JSON.stringify({
+          note_id: noteId,
+          title: title,
+          content_md: contentMd,
+          content_text: '',
+          assets: assets
+        }),
+        expectDataType: http.HttpDataType.STRING,
+        connectTimeout: 30000,
+        readTimeout: 60000
+      })
+      const code = resp.responseCode
+      const text = (resp.result as string) ?? ''
+      if (code < 200 || code >= 300) {
+        Logger.warn('NoteApiClient', `createNoteWebShare HTTP ${code} ${text.slice(0, 400)}`)
+        return ''
+      }
+      const parsed = JSON.parse(text) as Record<string, Object>
+      return `${parsed['share_url'] ?? ''}`.trim()
+    } catch (e) {
+      Logger.warn('NoteApiClient', `createNoteWebShare failed: ${JSON.stringify(e)}`)
+      return ''
+    } finally {
+      req.destroy()
+    }
+  }
+
+  /**
    * POST /api/v1/me/avatar：multipart 字段名 `file`。
    * 成功返回 null，否则为服务端 `error` 代码（与 patchProfile 一致）。
    */

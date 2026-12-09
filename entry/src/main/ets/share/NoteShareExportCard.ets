@@ -15,6 +15,7 @@ import {
   type ShareThemePalette
 } from './ShareTheme'
 import { JinshuUnderlineText } from './JinshuUnderlineText'
+import { normalizeMarkdownImageDestination } from '../common/utils/MarkdownImageDestination'
 
 export interface NoteShareExportCardParams {
   theme: ShareCardTheme
@@ -201,11 +202,12 @@ export struct NoteShareExportCard {
   }
 
   private resolveLocalImageAbsPath(src: string): string {
-    if (src.startsWith('file://')) {
-      return src.replace('file://', '')
+    const normalized = normalizeMarkdownImageDestination(src)
+    if (normalized.startsWith('file://')) {
+      return normalized.replace('file://', '')
     }
-    if (src.startsWith('/')) {
-      return src
+    if (normalized.startsWith('/')) {
+      return normalized
     }
     let base = this.filesDirCache
     if (base.length === 0) {
@@ -215,25 +217,35 @@ export struct NoteShareExportCard {
         base = ''
       }
     }
-    return base.length > 0 ? `${base}/${src}` : src
+    return base.length > 0 ? `${base}/${normalized}` : normalized
   }
 
   private resolveImageSrc(src: string): string {
-    if (src.startsWith('http://') || src.startsWith('https://')) {
-      return src
+    const normalized = normalizeMarkdownImageDestination(src)
+    if (normalized.length === 0) {
+      return ''
     }
-    return fileUri.getUriFromPath(this.resolveLocalImageAbsPath(src))
+    const lower = normalized.toLowerCase()
+    if (lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('data:')) {
+      return normalized
+    }
+    return fileUri.getUriFromPath(this.resolveLocalImageAbsPath(normalized))
   }
 
   private isLocalNoteImageSrc(src: string): boolean {
-    return src.includes('qingyu-note-image')
+    return normalizeMarkdownImageDestination(src).includes('qingyu-note-image')
   }
 
   private localNoteImageExists(src: string): boolean {
-    if (src.startsWith('http://') || src.startsWith('https://')) {
+    const normalized = normalizeMarkdownImageDestination(src)
+    const lower = normalized.toLowerCase()
+    if (lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('data:')) {
       return true
     }
-    return FileService.fileExists(this.resolveLocalImageAbsPath(src))
+    if (normalized.length === 0) {
+      return false
+    }
+    return FileService.fileExists(this.resolveLocalImageAbsPath(normalized))
   }
 
   @Builder

@@ -50,6 +50,11 @@ export class FileService {
     }
   }
 
+  /** 应用 filesDir（含 qingyu-note-image）。 */
+  getFilesDirPath(): string {
+    return this.filesDir
+  }
+
   relativePathFor(noteId: string): string {
     return this.relativeByNoteId.get(noteId) ?? ''
   }
