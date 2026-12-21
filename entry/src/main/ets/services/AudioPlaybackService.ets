@@ -101,6 +101,10 @@ export class AudioPlaybackService {
     await this.avPlayer?.play()
   }
 
+  async stopPlayback(): Promise<void> {
+    await this.release()
+  }
+
   async pause(): Promise<void> {
     await this.avPlayer?.pause()
   }

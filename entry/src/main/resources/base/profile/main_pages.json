@@ -32,6 +32,9 @@
     "pages/VoiceNoteDetail",
     "pages/LinkExtract",
     "pages/LinkExtractProgress",
-    "pages/dashboard/todo/TodoEditorPage"
+    "pages/dashboard/todo/TodoEditorPage",
+    "pages/PlazaListPage",
+    "pages/PlazaDetailPage",
+    "pages/PlazaFlowchartPage"
   ]
 }

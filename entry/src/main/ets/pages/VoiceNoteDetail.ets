@@ -10,9 +10,11 @@ import { Logger } from '../common/utils/Logger'
 import { MarkdownUtils, type MarkdownBlock } from '../common/utils/MarkdownUtils'
 import {
   saveShareCachePngToGallery,
+  sharePlainText,
   sharePngFromCachePath,
   updateSharePreviewImageLayoutVp
 } from '../common/utils/NoteEditShareHelper'
+import { createWebShareLink } from '../common/utils/NoteWebShareFlow'
 import { NoteShareExportFlow, type ShareExportDelegate } from '../common/utils/NoteShareExportFlow'
 import { PageCloseGuard } from '../common/utils/PageCloseGuard'
 import { PageLifecycle } from '../common/utils/PageLifecycle'
@@ -1267,6 +1269,15 @@ struct VoiceNoteDetail {
         }
       },
       {
+        value: LocaleService.loc('网页分享', 'Web share', 'Web共有'),
+        symbolIcon: new SymbolGlyphModifier($r('sys.symbol.link')),
+        action: (): void => {
+          if (this.note !== null) {
+            void this.runWebShareNote()
+          }
+        }
+      },
+      {
         value: LocaleService.loc('修改标题', 'Edit title', 'タイトルを変更'),
         symbolIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')),
         action: (): void => {
@@ -1544,6 +1555,27 @@ struct VoiceNoteDetail {
 
   private async handleShare(bodyOverride?: string): Promise<void> {
     await this.runShareNote(bodyOverride)
+  }
+
+  private async runWebShareNote(): Promise<void> {
+    if (this.noteId.length === 0) {
+      this.showToast(LocaleService.loc('请先保存笔记', 'Save the note first', '先にノートを保存してください'))
+      return
+    }
+    if (!(await ensureAiMembershipAccess(this.getUIContext()))) {
+      return
+    }
+    this.showToast(LocaleService.loc('正在创建网页分享…', 'Creating web share…', 'Web共有を作成中…'))
+    const url = await createWebShareLink(this.noteId, this.title, this.note?.content ?? '')
+    if (url.length === 0) {
+      this.showToast(LocaleService.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
+      return
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const ok = await sharePlainText(context, url)
+    if (!ok) {
+      this.showToast(LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました'))
+    }
   }
 
   private syncAiWorkingFromBackgroundTask(): void {

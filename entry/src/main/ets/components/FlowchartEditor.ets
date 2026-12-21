@@ -24,6 +24,9 @@ import { FlowchartMindMap,
 import { FlowchartNodeIds } from '../common/utils/FlowchartNodeIds'
 import { Logger } from '../common/utils/Logger'
 import { EditorUiStrings } from '../common/utils/EditorUiStrings'
+import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
+import { createWebShareLink } from '../common/utils/NoteWebShareFlow'
+import { sharePlainText } from '../common/utils/NoteEditShareHelper'
 import { APP_LOCALE_REVISION_KEY } from '../services/LocaleService'
 import type {
   FlowchartAnchor,
@@ -297,6 +300,28 @@ export struct FlowchartEditor {
 
   private async finalizeOnExit(): Promise<void> {
     await this.saveIfDirty()
+  }
+
+  private async runWebShareNote(): Promise<void> {
+    if (this.noteId.trim().length === 0) {
+      this.showUserMessage(EditorUiStrings.loc('请先保存笔记', 'Save the note first', '先にノートを保存してください'))
+      return
+    }
+    if (!(await ensureAiMembershipAccess(this.getUIContext()))) {
+      return
+    }
+    await this.saveIfDirty()
+    this.showUserMessage(EditorUiStrings.loc('正在创建网页分享…', 'Creating web share…', 'Web共有を作成中…'))
+    const url = await createWebShareLink(this.noteId, this.noteTitle, this.sourceText)
+    if (url.length === 0) {
+      this.showUserMessage(EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
+      return
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const ok = await sharePlainText(context, url)
+    if (!ok) {
+      this.showUserMessage(EditorUiStrings.loc('分享失败', 'Share failed', '共有に失敗しました'))
+    }
   }
 
   onConfigurationUpdate(_config: Configuration): void {
@@ -4872,6 +4897,14 @@ export struct FlowchartEditor {
               if (this.canRedo()) {
                 this.redo()
               }
+            })
+
+          SymbolGlyph($r('sys.symbol.link'))
+            .fontSize(20)
+            .fontColor([$r('app.color.primary_text')])
+            .padding({ left: 6, right: 6 })
+            .onClick(() => {
+              void this.runWebShareNote()
             })
 
           Button(this.showSourceView ?

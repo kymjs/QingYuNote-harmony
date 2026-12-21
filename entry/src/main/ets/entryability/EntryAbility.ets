@@ -72,9 +72,14 @@ export default class EntryAbility extends UIAbility {
         !(await PreferencesService.getInstance().isGuestMode())) {
         void NoteApiClient.getInstance().ensureSessionFresh()
       }
-      const loggedIn = await PreferencesService.getInstance().isUserLoggedIn()
+      let loggedIn = await PreferencesService.getInstance().isUserLoggedIn()
       const guest = await PreferencesService.getInstance().isGuestMode()
-      if (!loggedIn && !guest) {
+      if (guest) {
+        await NoteRepository.getInstance().clearAllLocalNotes()
+        await PreferencesService.getInstance().clearLoginSession()
+        loggedIn = false
+      }
+      if (!loggedIn) {
         await PreferencesService.getInstance().clearLoginReturnTarget()
       }
       const entryPage = 'pages/UpdateGate'

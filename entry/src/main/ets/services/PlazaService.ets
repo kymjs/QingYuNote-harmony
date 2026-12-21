@@ -1,0 +1,335 @@
+import fs from '@ohos.file.fs'
+import http from '@ohos.net.http'
+import { Note, NoteStateBlock } from '../common/model/Note'
+import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
+import { PlazaShareDetail } from '../common/model/PlazaShare'
+import { IdUtils } from '../common/utils/IdUtils'
+import { NoteStateCodec } from '../common/utils/NoteStateCodec'
+import { FileService } from './FileService'
+import { NoteApiClient } from './NoteApiClient'
+import { NoteRepository } from './NoteRepository'
+import { PreferencesService } from './PreferencesService'
+import { AppContextHolder } from './AppContextHolder'
+
+export class PlazaPublishResult {
+  shareUrl: string = ''
+  error: string = ''
+}
+
+export class PlazaRepostResult {
+  note: Note | null = null
+  error: string = ''
+}
+
+export class PlazaService {
+  private static instance: PlazaService = new PlazaService()
+
+  static getInstance(): PlazaService {
+    return PlazaService.instance
+  }
+
+  async publishNote(noteId: string, syncUpdate: boolean = false): Promise<PlazaPublishResult> {
+    const result = new PlazaPublishResult()
+    const note = await NoteRepository.getInstance().getNote(noteId)
+    if (note === null) {
+      result.error = '笔记不存在'
+      return result
+    }
+    const parsed = await FileService.getInstance().readParsedNote(noteId)
+    const rawMd = parsed?.rawContent ?? NoteStateCodec.serializeNoteFile(note)
+    let visible = NoteStateCodec.stripStateBlock(rawMd)
+    const assets: Array<Record<string, string>> = []
+    const filesDir = FileService.getInstance().getFilesDirPath()
+    const refs = NoteStateCodec.extractImageRefs(rawMd)
+    const client = NoteApiClient.getInstance()
+    for (let i = 0; i < refs.length; i++) {
+      const ref = refs[i]
+      const localPath = `${filesDir}/${ref}`
+      if (!fs.accessSync(localPath)) {
+        continue
+      }
+      const url = await client.uploadShareAsset(localPath)
+      if (url.length === 0) {
+        result.error = '图片上传失败'
+        return result
+      }
+      const asset: Record<string, string> = { id: `${i}`, url: url }
+      assets.push(asset)
+      visible = visible.split(`](${ref})`).join(`](${url})`)
+    }
+    let audioUrl = ''
+    const audioId = (note.audioId ?? '').trim()
+    if (audioId.length > 0) {
+      const audioPath = `${filesDir}/audio/${audioId}`
+      if (fs.accessSync(audioPath)) {
+        audioUrl = await client.uploadShareAsset(audioPath)
+        if (audioUrl.length === 0) {
+          result.error = '音频上传失败'
+          return result
+        }
+        const audioAsset: Record<string, string> = { id: 'audio', url: audioUrl }
+        assets.push(audioAsset)
+      }
+    }
+    let rawForPayload = rawMd
+    const imageUrls: string[] = []
+    for (let j = 0; j < assets.length; j++) {
+      const url = `${assets[j]['url'] ?? ''}`
+      if (this.looksLikeImage(url)) {
+        imageUrls.push(url)
+      }
+    }
+    for (let i = 0; i < refs.length && i < imageUrls.length; i++) {
+      rawForPayload = rawForPayload.split(refs[i]).join(imageUrls[i])
+    }
+    if (visible.length > 512 * 1024 || rawForPayload.length > 512 * 1024) {
+      result.error = '分享内容过大'
+      return result
+    }
+    const payload: Record<string, Object> = {
+      'raw_md': rawForPayload,
+      'tags': note.tags,
+      'type': note.type_,
+      'is_todo': note.isTodo,
+      'todo_due': note.todoDue,
+      'todo_completed': note.todoCompleted,
+      'start_time': note.startTime,
+      'end_time': note.endTime,
+      'audio_id': note.audioId,
+      'audio_url': audioUrl,
+      'voice_summary': note.voiceSummary,
+      'voice_segments_json': note.voiceSegmentsJson,
+      'flowchart_ext': note.flowchartExt
+    }
+    const shareUrl = await client.createNoteWebShare(
+      note.id,
+      note.title,
+      visible,
+      assets,
+      note.type_ > 0 ? note.type_ : 1,
+      JSON.stringify(payload),
+      syncUpdate
+    )
+    if (shareUrl.length === 0) {
+      result.error = '分享失败'
+      return result
+    }
+    result.shareUrl = shareUrl
+    return result
+  }
+
+  async syncPublishedNotesAfterQingyuSync(): Promise<void> {
+    const intent = await PreferencesService.getInstance().getQingyuCloudSyncIntent()
+    if (intent !== 'qingyu') {
+      return
+    }
+    const ids = await NoteApiClient.getInstance().listMySharedNoteIds()
+    if (ids.length === 0) {
+      return
+    }
+    const notes = await NoteRepository.getInstance().listNotes()
+    const local = new Set<string>()
+    for (const n of notes) {
+      local.add(n.id)
+    }
+    for (const id of ids) {
+      if (!local.has(id)) {
+        await NoteApiClient.getInstance().unpublishNoteShare(id)
+        continue
+      }
+      await this.publishNote(id, true)
+    }
+  }
+
+  async repostToLocal(detail: PlazaShareDetail): Promise<PlazaRepostResult> {
+    const out = new PlazaRepostResult()
+    let payload: Record<string, Object> = {}
+    try {
+      payload = JSON.parse(detail.payloadJson) as Record<string, Object>
+    } catch (_e) {
+      payload = {}
+    }
+    const raw = `${payload['raw_md'] ?? ''}`.trim()
+    const source = raw.length > 0 ? raw : detail.contentMd
+    if (source.trim().length === 0) {
+      out.error = '转存失败'
+      return out
+    }
+    const parsed = NoteStateCodec.parseNoteFile(source, detail.noteId)
+    const newId = IdUtils.uuid()
+    const now = Date.now()
+    let content = parsed.content
+    const filesDir = FileService.getInstance().getFilesDirPath()
+    const imageDir = `${filesDir}/qingyu-note-image`
+    if (!fs.accessSync(imageDir)) {
+      fs.mkdirSync(imageDir, true)
+    }
+    let assets: Array<Record<string, Object>> = []
+    try {
+      assets = JSON.parse(detail.assetsJson) as Array<Record<string, Object>>
+    } catch (_e) {
+      assets = []
+    }
+    try {
+      let imageIndex = 0
+      for (let i = 0; i < assets.length; i++) {
+        const url = `${assets[i]['url'] ?? ''}`.trim()
+        if (url.length === 0 || !this.looksLikeImage(url)) {
+          continue
+        }
+        const ext = this.extOf(url, '.jpg')
+        const dest = `${imageDir}/${newId}_${imageIndex}${ext}`
+        await this.downloadTo(url, dest)
+        const rel = `qingyu-note-image/${newId}_${imageIndex}${ext}`
+        content = content.split(url).join(rel)
+        imageIndex++
+      }
+      let audioId = ''
+      const audioUrl = `${payload['audio_url'] ?? ''}`.trim()
+      if (audioUrl.length > 0) {
+        const audioDir = `${filesDir}/audio`
+        if (!fs.accessSync(audioDir)) {
+          fs.mkdirSync(audioDir, true)
+        }
+        const ext = this.extOf(audioUrl, '.wav')
+        audioId = `${newId}${ext}`
+        await this.downloadTo(audioUrl, `${audioDir}/${audioId}`)
+      }
+      parsed.state.id = newId
+      parsed.state.createdAt = now
+      parsed.state.updatedAt = now
+      parsed.state.rsa = 0
+      if (detail.title.length > 0) {
+        parsed.state.title = detail.title
+      }
+      if (audioId.length > 0) {
+        parsed.state.audioId = audioId
+      }
+      const note = this.noteFromParsed(parsed.state, content, newId, now)
+      await FileService.getInstance().writeNoteFile(note)
+      NoteRepository.getInstance().invalidateCachesForIdentityChange()
+      const recorded = await NoteApiClient.getInstance().repostPlazaShareJson(
+        detail.userId,
+        detail.noteId,
+        newId
+      )
+      if (recorded === null) {
+        await NoteRepository.getInstance().deleteNote(newId, Date.now())
+        out.error = '转存失败，请重试'
+        return out
+      }
+      out.note = note
+      return out
+    } catch (_e) {
+      out.error = '转存失败，请重试'
+      return out
+    }
+  }
+
+  async downloadPreviewAudio(url: string): Promise<string> {
+    const ctx = AppContextHolder.getContext()
+    const dir = `${ctx.cacheDir}/plaza_audio_preview`
+    if (!fs.accessSync(dir)) {
+      fs.mkdirSync(dir, true)
+    }
+    const dest = `${dir}/preview${this.extOf(url, '.wav')}`
+    await this.downloadTo(url, dest)
+    return dest
+  }
+
+  private noteFromParsed(state: NoteStateBlock, content: string, id: string, now: number): Note {
+    return {
+      id: id,
+      title: state.title,
+      content: content,
+      tags: [...state.tags],
+      summary: '',
+      localModified: now,
+      remoteModified: 0,
+      deleted: false,
+      deletedAt: 0,
+      lastOperationAt: now,
+      syncStatus: 'pending',
+      filePath: FileService.getInstance().getNotePath(id),
+      createdAt: now,
+      updatedAt: now,
+      parentId: '',
+      isConflict: 0,
+      latitude: 0,
+      longitude: 0,
+      altitude: 0,
+      author: '',
+      sourceUrl: state.sourceUrl,
+      isFavorite: 0,
+      isTodo: state.isTodo,
+      todoDue: state.todoDue,
+      todoCompleted: state.todoCompleted,
+      todoPriority: state.todoPriority,
+      todoStatus: state.todoStatus,
+      todoReminderMinutes: state.todoReminderMinutes,
+      startTime: state.startTime,
+      endTime: state.endTime,
+      source: state.source,
+      order: 0,
+      userData: '',
+      rsa: 0,
+      imageRefs: [...state.imageRefs],
+      audioId: state.audioId,
+      deletedTime: 0,
+      type_: state.type_ === 0 ? (state.audioId.length > 0 ? 1 : 1) : state.type_,
+      extractStatus: state.extractStatus,
+      extractJobId: state.extractJobId,
+      extractError: state.extractError,
+      extractedAt: state.extractedAt,
+      extractProgress: state.extractProgress,
+      voiceSummary: state.voiceSummary,
+      voiceSegmentsJson: state.voiceSegmentsJson,
+      voiceTranscribeStatus: state.voiceTranscribeStatus,
+      flowchartExt: state.flowchartExt
+    }
+  }
+
+  private async downloadTo(url: string, destPath: string): Promise<void> {
+    const req = http.createHttp()
+    try {
+      const resp = await req.request(url, {
+        method: http.RequestMethod.GET,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        connectTimeout: 30000,
+        readTimeout: 60000
+      })
+      if (resp.responseCode < 200 || resp.responseCode >= 300) {
+        throw new Error('download_failed')
+      }
+      const buf = resp.result as ArrayBuffer
+      const file = fs.openSync(destPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
+      try {
+        fs.writeSync(file.fd, buf)
+      } finally {
+        fs.closeSync(file)
+      }
+    } finally {
+      req.destroy()
+    }
+  }
+
+  private looksLikeImage(url: string): boolean {
+    const lower = url.toLowerCase()
+    return lower.indexOf('.jpg') >= 0 ||
+      lower.indexOf('.jpeg') >= 0 ||
+      lower.indexOf('.png') >= 0 ||
+      lower.indexOf('.gif') >= 0 ||
+      lower.indexOf('.webp') >= 0
+  }
+
+  private extOf(url: string, fallback: string): string {
+    const clean = url.split('?')[0]
+    const idx = clean.lastIndexOf('.')
+    if (idx < 0) {
+      return fallback
+    }
+    return clean.substring(idx)
+  }
+}
+
+export { NOTE_TYPE_FLOWCHART }

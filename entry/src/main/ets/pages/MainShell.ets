@@ -53,6 +53,7 @@ import { FlowchartMindMap } from '../common/utils/FlowchartMindMap'
 import { FlowchartMermaidCodec } from '../common/utils/FlowchartMermaidCodec'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { ImageCacheService } from '../services/ImageCacheService'
+import { plazaItemFromJson } from '../common/model/PlazaShare'
 
 const ACCENT = '#0DAA4A'
 const BLUE = '#3B82F6'
@@ -89,6 +90,8 @@ class DashNoteRow {
   thumbUri: string = ''
   openWithPreview: boolean = false
   updatedAt: number = 0
+  plazaUserId: number = 0
+  plazaNoteId: string = ''
 
   updatedKey(): string {
     return `${this.timeLabel}|${this.title}|${this.thumbUri}|${this.leadingKind}|${this.updatedAt}`
@@ -387,7 +390,7 @@ struct MainShell {
           this.tagCount = tagSet.size
           this.graphCount = graphCount
           this.continueEditing = continueRows
-          this.recentNotes = recentRows
+          this.recentNotes = await this.loadPlazaHomeRows(4)
           this.upcomingTodos = upcomingTodos
           this.upcomingSchedules = upcomingSchedules
           Logger.info('DashStats',
@@ -920,7 +923,42 @@ struct MainShell {
     }
   }
 
+  private async loadPlazaHomeRows(limit: number): Promise<DashNoteRow[]> {
+    const obj = await NoteApiClient.getInstance().listPlazaSharesJson()
+    if (obj === null) {
+      return this.recentNotes
+    }
+    const rec = obj as Record<string, Object>
+    const raw = rec['shares']
+    const rows: DashNoteRow[] = []
+    if (Array.isArray(raw)) {
+      const cap = raw.length < limit ? raw.length : limit
+      for (let i = 0; i < cap; i++) {
+        const item = plazaItemFromJson(raw[i] as Record<string, Object>)
+        const row = new DashNoteRow()
+        row.id = `plaza-${item.userId}-${item.noteId}`
+        row.title = item.title.length > 0 ? item.title : LocaleService.loc('无标题', 'Untitled', '無題')
+        row.snippet = item.excerpt
+        row.timeLabel = item.sharedAt
+        row.isFlowchart = item.noteType === NOTE_TYPE_FLOWCHART
+        row.leadingKind = row.isFlowchart ? 'knowledgeGraph' : 'document'
+        row.thumbUri = item.thumbnailUrl
+        row.plazaUserId = item.userId
+        row.plazaNoteId = item.noteId
+        rows.push(row)
+      }
+    }
+    return rows
+  }
+
   private async openNote(row: DashNoteRow): Promise<void> {
+    if (row.plazaUserId > 0 && row.plazaNoteId.length > 0) {
+      await this.getUIContext().getRouter().pushUrl({
+        url: 'pages/PlazaDetailPage',
+        params: { userId: row.plazaUserId, noteId: row.plazaNoteId }
+      })
+      return
+    }
     if (row.isFlowchart) {
       await navigateToFlowchart(this.getUIContext(), {
         noteId: row.id,
@@ -1542,17 +1580,23 @@ struct MainShell {
     Column({ space: 4 }) {
       Row() {
         Text(kind === 'continue' ?
-          LocaleService.loc('最近编辑', 'Recently edited', '最近の編集') :
-          LocaleService.loc('最新笔记', 'Latest notes', '最新のノート'))
+          LocaleService.loc('最近查看', 'Recently viewed', '最近の閲覧') :
+          LocaleService.loc('笔记广场', 'Notes plaza', 'ノート広場'))
           .fontSize(16)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.primary_text'))
           .layoutWeight(1)
-        Text(LocaleService.loc('全部笔记 >', 'All notes >', 'すべてのノート >'))
+        Text(kind === 'continue' ?
+          LocaleService.loc('全部笔记 >', 'All notes >', 'すべてのノート >') :
+          LocaleService.loc('进入广场', 'Enter plaza', '広場へ'))
           .fontSize(13)
           .fontColor(ACCENT)
           .onClick(() => {
-            this.selectTab(1)
+            if (kind === 'continue') {
+              this.selectTab(1)
+            } else {
+              void this.getUIContext().getRouter().pushUrl({ url: 'pages/PlazaListPage' })
+            }
           })
       }
       .width('100%')
@@ -1570,7 +1614,7 @@ struct MainShell {
         }
       } else {
         if (this.recentNotes.length === 0) {
-          Text(LocaleService.loc('暂无笔记', 'No notes yet', 'ノートがありません'))
+          Text(LocaleService.loc('暂无分享', 'No shares yet', '共有はまだありません'))
             .fontSize(12)
             .fontColor($r('app.color.secondary_text'))
             .margin({ top: 12, bottom: 12 })
@@ -1591,26 +1635,33 @@ struct MainShell {
   @Builder
   dashNoteContextMenu(row: DashNoteRow, fromContinue: boolean) {
     Menu() {
-      MenuItem({
-        content: fromContinue ?
-          LocaleService.loc('从最近编辑列表移除', 'Remove from recently edited', '最近の編集から削除') :
-          LocaleService.loc('从最新笔记列表移除', 'Remove from latest notes', '最新ノートから削除')
-      })
-        .onClick(() => {
-          void this.removeFromDashList(row, fromContinue)
+      if (!fromContinue) {
+        MenuItem({
+          content: LocaleService.loc('查看', 'View', '表示')
         })
-      MenuItem({
-        content: LocaleService.loc('编辑笔记', 'Edit note', 'ノートを編集')
-      })
-        .onClick(() => {
-          void this.openNote(row)
+          .onClick(() => {
+            void this.openNote(row)
+          })
+      } else {
+        MenuItem({
+          content: LocaleService.loc('从最近查看列表移除', 'Remove from recently viewed', '最近の閲覧から削除')
         })
-      MenuItem({
-        content: LocaleService.loc('删除笔记', 'Delete note', 'ノートを削除')
-      })
-        .onClick(() => {
-          void this.deleteDashNote(row)
+          .onClick(() => {
+            void this.removeFromDashList(row, fromContinue)
+          })
+        MenuItem({
+          content: LocaleService.loc('编辑笔记', 'Edit note', 'ノートを編集')
         })
+          .onClick(() => {
+            void this.openNote(row)
+          })
+        MenuItem({
+          content: LocaleService.loc('删除笔记', 'Delete note', 'ノートを削除')
+        })
+          .onClick(() => {
+            void this.deleteDashNote(row)
+          })
+      }
     }
   }
 

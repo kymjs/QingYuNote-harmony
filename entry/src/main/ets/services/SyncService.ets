@@ -4,6 +4,7 @@ import { DatabaseService } from './DatabaseService'
 import { NoteRepository } from './NoteRepository'
 import { PreferencesService } from './PreferencesService'
 import { NoteApiClient } from './NoteApiClient'
+import { PlazaService } from './PlazaService'
 import { WebDAVClient } from './WebDAVClient'
 import type { RemoteIndexEntry, RemoteIndexSnapshot } from './WebDAVClient'
 import { FileService } from './FileService'
@@ -644,6 +645,13 @@ export class SyncService {
     await PreferencesService.getInstance().setLastSyncTime(Date.now())
     Logger.info('SyncService',
       `performFullSync finish: unionIds=${unionIdsRefreshed.size}, total=${results.length}, failed=${results.filter((result: SyncResult) => !result.success).length}`)
+    try {
+      const config = await PreferencesService.getInstance().getWebDAVConfig()
+      if (config !== null && config.provider === 'qingyu_cloud') {
+        await PlazaService.getInstance().syncPublishedNotesAfterQingyuSync()
+      }
+    } catch (_) {
+    }
     return results
   }
 

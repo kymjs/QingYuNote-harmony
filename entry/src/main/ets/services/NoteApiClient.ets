@@ -1534,7 +1534,10 @@ export class NoteApiClient {
     noteId: string,
     title: string,
     contentMd: string,
-    assets: Array<Record<string, string>>
+    assets: Array<Record<string, string>>,
+    noteType: number = 1,
+    payloadJson: string = '{}',
+    syncUpdate: boolean = false
   ): Promise<string> {
     const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
     if (tok === null || tok.length === 0) {
@@ -1542,6 +1545,12 @@ export class NoteApiClient {
     }
     const req = http.createHttp()
     try {
+      let payloadObj: Object = {}
+      try {
+        payloadObj = JSON.parse(payloadJson.length > 0 ? payloadJson : '{}') as Object
+      } catch (_e) {
+        payloadObj = {}
+      }
       const resp = await req.request(this.joinUrl('/api/v1/me/shares'), {
         method: http.RequestMethod.POST,
         header: {
@@ -1554,7 +1563,10 @@ export class NoteApiClient {
           title: title,
           content_md: contentMd,
           content_text: '',
-          assets: assets
+          assets: assets,
+          note_type: noteType,
+          payload: payloadObj,
+          sync_update: syncUpdate
         }),
         expectDataType: http.HttpDataType.STRING,
         connectTimeout: 30000,
@@ -1574,6 +1586,77 @@ export class NoteApiClient {
     } finally {
       req.destroy()
     }
+  }
+
+  async listMySharedNoteIds(): Promise<string[]> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return []
+    }
+    const obj = await this.requestJson(http.RequestMethod.GET, '/api/v1/me/shares', undefined, tok)
+    if (obj === null) {
+      return []
+    }
+    const rec = obj as Record<string, Object>
+    const raw = rec['note_ids']
+    if (!Array.isArray(raw)) {
+      return []
+    }
+    const out: string[] = []
+    for (let i = 0; i < raw.length; i++) {
+      const id = `${raw[i] ?? ''}`.trim()
+      if (id.length > 0) {
+        out.push(id)
+      }
+    }
+    return out
+  }
+
+  async unpublishNoteShare(noteId: string): Promise<void> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return
+    }
+    await this.requestJson(
+      http.RequestMethod.POST,
+      '/api/v1/me/shares/unpublish',
+      JSON.stringify({ note_id: noteId }),
+      tok
+    )
+  }
+
+  async listPlazaSharesJson(): Promise<Object | null> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return null
+    }
+    return await this.requestJson(http.RequestMethod.GET, '/api/v1/plaza/shares', undefined, tok)
+  }
+
+  async getPlazaShareDetailJson(userId: number, noteId: string): Promise<Object | null> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return null
+    }
+    return await this.requestJson(
+      http.RequestMethod.GET,
+      `/api/v1/plaza/shares/${userId}/${noteId}`,
+      undefined,
+      tok
+    )
+  }
+
+  async repostPlazaShareJson(userId: number, noteId: string, createdNoteId: string): Promise<Object | null> {
+    const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
+    if (tok === null || tok.length === 0) {
+      return null
+    }
+    return await this.requestJson(
+      http.RequestMethod.POST,
+      `/api/v1/plaza/shares/${userId}/${noteId}/repost`,
+      JSON.stringify({ created_note_id: createdNoteId }),
+      tok
+    )
   }
 
   /**

@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.kymjs.note",
     "vendor": "example",
-    "versionCode": 101240001,
-    "versionName": "1.1.24",
+    "versionCode": 101250002,
+    "versionName": "1.1.25",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

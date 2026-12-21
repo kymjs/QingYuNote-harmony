@@ -6,6 +6,7 @@ import {
 } from '../services/AppUpdateUi'
 import { AppContextHolder } from '../services/AppContextHolder'
 import { PreferencesService } from '../services/PreferencesService'
+import { NoteRepository } from '../services/NoteRepository'
 
 type GatePhase = 'loading' | 'force' | 'routing'
 
@@ -37,9 +38,14 @@ struct UpdateGate {
       if (context) {
         await PreferencesService.getInstance().init(context)
       }
-      const loggedIn = await PreferencesService.getInstance().isUserLoggedIn()
+      let loggedIn = await PreferencesService.getInstance().isUserLoggedIn()
       const guest = await PreferencesService.getInstance().isGuestMode()
-      const target = (loggedIn || guest) ? 'pages/MainShell' : 'pages/Login'
+      if (guest) {
+        await NoteRepository.getInstance().clearAllLocalNotes()
+        await PreferencesService.getInstance().clearLoginSession()
+        loggedIn = false
+      }
+      const target = loggedIn ? 'pages/MainShell' : 'pages/Login'
       await this.getUIContext().getRouter().replaceUrl({ url: target })
     } catch (e) {
       console.error(`UpdateGate routeToAppEntry: ${JSON.stringify(e)}`)

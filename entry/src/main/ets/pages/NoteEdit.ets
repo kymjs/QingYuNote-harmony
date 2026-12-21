@@ -77,7 +77,8 @@ import { NoteEditSharePreviewOverlay } from '../components/NoteEditSharePreviewO
 import { type NoteEditorEntryAction } from '../common/model/NoteEditorEntryAction'
 import { maybeShowMembershipExpiryReminderDialog } from '../common/utils/MembershipExpiryReminderNavigation'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
-import { copyTextToClipboard, createWebShareLink } from '../common/utils/NoteWebShareFlow'
+import { createWebShareLink } from '../common/utils/NoteWebShareFlow'
+import { sharePlainText } from '../common/utils/NoteEditShareHelper'
 import { ShareCardTheme, ShareCardTone, ShareThemeColors } from '../share/ShareTheme'
 import {
   NoteShareExportCard,
@@ -2508,7 +2509,7 @@ struct NoteEdit {
     return (this.shareProfile?.avatar_url ?? '').trim()
   }
 
-  /** 会员网页分享：上传快照并复制链接。 */
+  /** 会员网页分享：上传快照并拉起系统分享面板发送链接。 */
   private async runWebShareNote(): Promise<void> {
     if (this.noteId.length === 0) {
       this.showPreviewMessage(EditorUiStrings.loc('请先保存笔记', 'Save the note first', '先にノートを保存してください'))
@@ -2523,10 +2524,11 @@ struct NoteEdit {
       this.showPreviewMessage(EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
       return
     }
-    const ok = await copyTextToClipboard(url)
-    this.showPreviewMessage(ok
-      ? EditorUiStrings.loc('网页分享链接已复制，审核通过后可公开访问', 'Link copied; visible after review', 'リンクをコピーしました。審査後に公開されます')
-      : url)
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const ok = await sharePlainText(context, url)
+    if (!ok) {
+      this.showPreviewMessage(EditorUiStrings.loc('分享失败', 'Share failed', '共有に失敗しました'))
+    }
   }
 
   /** 通过分享预览保存或分享长图。 */
