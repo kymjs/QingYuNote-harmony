@@ -53,7 +53,8 @@ import { FlowchartMindMap } from '../common/utils/FlowchartMindMap'
 import { FlowchartMermaidCodec } from '../common/utils/FlowchartMermaidCodec'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { ImageCacheService } from '../services/ImageCacheService'
-import { plazaItemFromJson } from '../common/model/PlazaShare'
+import { PlazaShareItem } from '../common/model/PlazaShare'
+import { PlazaListCache } from '../services/PlazaListCache'
 
 const ACCENT = '#0DAA4A'
 const BLUE = '#3B82F6'
@@ -390,7 +391,11 @@ struct MainShell {
           this.tagCount = tagSet.size
           this.graphCount = graphCount
           this.continueEditing = continueRows
-          this.recentNotes = await this.loadPlazaHomeRows(4)
+          const cachedPlaza = await this.plazaRowsFromItems(await PlazaListCache.getInstance().read(), 4)
+          if (cachedPlaza.length > 0) {
+            this.recentNotes = cachedPlaza
+          }
+          void this.refreshPlazaHomeRows(generation, 4)
           this.upcomingTodos = upcomingTodos
           this.upcomingSchedules = upcomingSchedules
           Logger.info('DashStats',
@@ -923,32 +928,32 @@ struct MainShell {
     }
   }
 
-  private async loadPlazaHomeRows(limit: number): Promise<DashNoteRow[]> {
-    const obj = await NoteApiClient.getInstance().listPlazaSharesJson()
-    if (obj === null) {
-      return this.recentNotes
-    }
-    const rec = obj as Record<string, Object>
-    const raw = rec['shares']
+  private plazaRowsFromItems(items: PlazaShareItem[], limit: number): DashNoteRow[] {
     const rows: DashNoteRow[] = []
-    if (Array.isArray(raw)) {
-      const cap = raw.length < limit ? raw.length : limit
-      for (let i = 0; i < cap; i++) {
-        const item = plazaItemFromJson(raw[i] as Record<string, Object>)
-        const row = new DashNoteRow()
-        row.id = `plaza-${item.userId}-${item.noteId}`
-        row.title = item.title.length > 0 ? item.title : LocaleService.loc('无标题', 'Untitled', '無題')
-        row.snippet = item.excerpt
-        row.timeLabel = item.sharedAt
-        row.isFlowchart = item.noteType === NOTE_TYPE_FLOWCHART
-        row.leadingKind = row.isFlowchart ? 'knowledgeGraph' : 'document'
-        row.thumbUri = item.thumbnailUrl
-        row.plazaUserId = item.userId
-        row.plazaNoteId = item.noteId
-        rows.push(row)
-      }
+    const cap = items.length < limit ? items.length : limit
+    for (let i = 0; i < cap; i++) {
+      const item = items[i]
+      const row = new DashNoteRow()
+      row.id = `plaza-${item.userId}-${item.noteId}`
+      row.title = item.title.length > 0 ? item.title : LocaleService.loc('无标题', 'Untitled', '無題')
+      row.snippet = item.excerpt
+      row.timeLabel = item.sharedAt
+      row.isFlowchart = item.noteType === NOTE_TYPE_FLOWCHART
+      row.leadingKind = row.isFlowchart ? 'knowledgeGraph' : 'document'
+      row.thumbUri = item.thumbnailUrl
+      row.plazaUserId = item.userId
+      row.plazaNoteId = item.noteId
+      rows.push(row)
     }
     return rows
+  }
+
+  private async refreshPlazaHomeRows(generation: number, limit: number): Promise<void> {
+    const fresh = await PlazaListCache.getInstance().refreshFromNetwork()
+    if (fresh === null || generation !== this.reloadGeneration) {
+      return
+    }
+    this.recentNotes = this.plazaRowsFromItems(fresh, limit)
   }
 
   private async openNote(row: DashNoteRow): Promise<void> {

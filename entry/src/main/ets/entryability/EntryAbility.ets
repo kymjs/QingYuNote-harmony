@@ -15,6 +15,7 @@ import { SyncConstants } from '../common/constants/SyncConstants'
 import { recheckForceUpdateOnResume } from '../services/AppUpdateUi'
 import { applyAppColorMode } from '../common/utils/AppTheme'
 import { FeedbackReplyInbox } from '../services/FeedbackReplyInbox'
+import { PlazaListCache } from '../services/PlazaListCache'
 
 const DOMAIN = 0x0000
 const DEFERRED_SERVICES_DELAY_MS = 1500
@@ -71,6 +72,7 @@ export default class EntryAbility extends UIAbility {
       if (await PreferencesService.getInstance().isUserLoggedIn() &&
         !(await PreferencesService.getInstance().isGuestMode())) {
         void NoteApiClient.getInstance().ensureSessionFresh()
+        void PlazaListCache.getInstance().prefetch()
       }
       let loggedIn = await PreferencesService.getInstance().isUserLoggedIn()
       const guest = await PreferencesService.getInstance().isGuestMode()

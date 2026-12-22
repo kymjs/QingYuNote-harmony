@@ -1,7 +1,7 @@
-import { PlazaShareItem, plazaItemFromJson } from '../common/model/PlazaShare'
+import { PlazaShareItem } from '../common/model/PlazaShare'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { LocaleService } from '../services/LocaleService'
-import { NoteApiClient } from '../services/NoteApiClient'
+import { PlazaListCache } from '../services/PlazaListCache'
 
 @Entry
 @Component
@@ -15,23 +15,25 @@ struct PlazaListPage {
   }
 
   private async load(): Promise<void> {
-    this.loading = true
-    this.errorText = ''
-    const obj = await NoteApiClient.getInstance().listPlazaSharesJson()
+    const cached = await PlazaListCache.getInstance().read()
+    if (cached.length > 0) {
+      this.items = cached
+      this.loading = false
+      this.errorText = ''
+    } else {
+      this.loading = true
+      this.errorText = ''
+    }
+    const fresh = await PlazaListCache.getInstance().refreshFromNetwork()
     this.loading = false
-    if (obj === null) {
-      this.errorText = LocaleService.loc('加载失败', 'Load failed', '読み込みに失敗しました')
+    if (fresh !== null) {
+      this.items = fresh
+      this.errorText = ''
       return
     }
-    const rec = obj as Record<string, Object>
-    const raw = rec['shares']
-    const next: PlazaShareItem[] = []
-    if (Array.isArray(raw)) {
-      for (let i = 0; i < raw.length; i++) {
-        next.push(plazaItemFromJson(raw[i] as Record<string, Object>))
-      }
+    if (this.items.length === 0) {
+      this.errorText = LocaleService.loc('加载失败', 'Load failed', '読み込みに失敗しました')
     }
-    this.items = next
   }
 
   build() {
