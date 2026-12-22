@@ -1,9 +1,12 @@
+import { common } from '@kit.AbilityKit'
+import { SymbolGlyphModifier } from '@kit.ArkUI'
 import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
 import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
 import { navigateToNoteEdit } from '../common/utils/NoteEditNavigation'
+import { sharePlainText } from '../common/utils/NoteEditShareHelper'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { LocaleService } from '../services/LocaleService'
 import { NoteApiClient } from '../services/NoteApiClient'
@@ -95,6 +98,46 @@ struct PlazaDetailPage {
     this.playing = true
   }
 
+  private buildMoreMenuItems(): Array<MenuElement> {
+    return [
+      {
+        value: LocaleService.loc('转存到笔记', 'Save to notes', 'ノートに保存'),
+        symbolIcon: new SymbolGlyphModifier($r('sys.symbol.doc_text')),
+        action: (): void => {
+          void this.repost()
+        }
+      },
+      {
+        value: LocaleService.loc('分享', 'Share', '共有'),
+        symbolIcon: new SymbolGlyphModifier($r('sys.symbol.share')),
+        action: (): void => {
+          void this.shareAuthorLink()
+        }
+      }
+    ]
+  }
+
+  private async shareAuthorLink(): Promise<void> {
+    const detail = this.detail
+    if (detail === null) {
+      return
+    }
+    const url = detail.authorShareUrl()
+    if (url.length === 0) {
+      promptAction.showToast({
+        message: LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました')
+      })
+      return
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    const ok = await sharePlainText(context, url)
+    if (!ok) {
+      promptAction.showToast({
+        message: LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました')
+      })
+    }
+  }
+
   private async repost(): Promise<void> {
     const detail = this.detail
     if (detail === null || detail.isAuthor) {
@@ -137,12 +180,18 @@ struct PlazaDetailPage {
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .maxLines(1)
-          if (this.detail !== null && !this.detail.isAuthor) {
-            Text(LocaleService.loc('转存到笔记', 'Save to notes', 'ノートに保存'))
-              .fontColor('#0DAA4A')
+          if (this.detail !== null && this.detail.isAuthor) {
+            SymbolGlyph($r('sys.symbol.share'))
+              .fontSize(20)
+              .fontColor([$r('app.color.primary_text')])
               .onClick(() => {
-                void this.repost()
+                void this.shareAuthorLink()
               })
+          } else if (this.detail !== null) {
+            SymbolGlyph($r('sys.symbol.more'))
+              .fontSize(20)
+              .fontColor([$r('app.color.primary_text')])
+              .bindMenu(this.buildMoreMenuItems())
           }
         }
         .width('100%')

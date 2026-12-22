@@ -56,7 +56,7 @@ export class VoiceTtsClient {
         extraData: JSON.stringify(body),
         expectDataType: http.HttpDataType.STRING,
         connectTimeout: 20000,
-        readTimeout: 30000
+        readTimeout: 180000
       })
       if (resp.responseCode < 200 || resp.responseCode >= 300) {
         Logger.error(TAG,

@@ -25,6 +25,18 @@ export class PlazaShareDetail {
   reposted: boolean = false
   payloadJson: string = '{}'
   assetsJson: string = '[]'
+  shareUrl: string = ''
+
+  authorShareUrl(): string {
+    const fromServer = (this.shareUrl ?? '').trim()
+    if (fromServer.length > 0) {
+      return fromServer
+    }
+    if (this.userId <= 0 || this.noteId.trim().length === 0) {
+      return ''
+    }
+    return `https://note.kymjs.com/share/${this.userId}/${this.noteId.trim()}`
+  }
 }
 
 export function plazaItemFromJson(raw: Record<string, Object>): PlazaShareItem {
@@ -74,5 +86,6 @@ export function plazaDetailFromJson(raw: Record<string, Object>): PlazaShareDeta
   detail.payloadJson = payload === undefined || payload === null ? '{}' : JSON.stringify(payload)
   const assets = raw['assets']
   detail.assetsJson = assets === undefined || assets === null ? '[]' : JSON.stringify(assets)
+  detail.shareUrl = `${raw['share_url'] ?? ''}`.trim()
   return detail
 }
