@@ -42,6 +42,21 @@ export function plazaItemFromJson(raw: Record<string, Object>): PlazaShareItem {
   return item
 }
 
+/** 广场详情顶栏时间：`yyyy-MM-dd HH:mm:ss`（本地时区）。 */
+export function formatPlazaSharedAt(raw: string): string {
+  const text = (raw ?? '').trim()
+  if (text.length === 0) {
+    return ''
+  }
+  const parsed = new Date(text)
+  if (Number.isNaN(parsed.getTime())) {
+    return text
+  }
+  const two = (n: number): string => n.toString().padStart(2, '0')
+  return `${parsed.getFullYear()}-${two(parsed.getMonth() + 1)}-${two(parsed.getDate())} ` +
+    `${two(parsed.getHours())}:${two(parsed.getMinutes())}:${two(parsed.getSeconds())}`
+}
+
 export function plazaDetailFromJson(raw: Record<string, Object>): PlazaShareDetail {
   const detail = new PlazaShareDetail()
   detail.userId = Number(raw['user_id'] ?? 0)

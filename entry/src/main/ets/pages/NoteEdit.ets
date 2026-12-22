@@ -500,7 +500,7 @@ struct NoteEdit {
         }
       },
       {
-        value: EditorUiStrings.loc('网页分享', 'Web share', 'Web共有'),
+        value: EditorUiStrings.loc('分享网页', 'Share webpage', 'Webページを共有'),
         symbolIcon: new SymbolGlyphModifier($r('sys.symbol.link')),
         action: (): void => {
           void this.runWebShareNote()
@@ -2519,9 +2519,12 @@ struct NoteEdit {
       return
     }
     this.showPreviewMessage(EditorUiStrings.loc('正在创建网页分享…', 'Creating web share…', 'Web共有を作成中…'))
-    const url = await createWebShareLink(this.noteId, this.title, this.content)
+    const shareResult = await createWebShareLink(this.noteId, this.title, this.content)
+    const url = shareResult.shareUrl
     if (url.length === 0) {
-      this.showPreviewMessage(EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
+      this.showPreviewMessage(shareResult.error.length > 0
+        ? shareResult.error
+        : EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext

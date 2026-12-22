@@ -1269,7 +1269,7 @@ struct VoiceNoteDetail {
         }
       },
       {
-        value: LocaleService.loc('网页分享', 'Web share', 'Web共有'),
+        value: LocaleService.loc('分享网页', 'Share webpage', 'Webページを共有'),
         symbolIcon: new SymbolGlyphModifier($r('sys.symbol.link')),
         action: (): void => {
           if (this.note !== null) {
@@ -1566,9 +1566,12 @@ struct VoiceNoteDetail {
       return
     }
     this.showToast(LocaleService.loc('正在创建网页分享…', 'Creating web share…', 'Web共有を作成中…'))
-    const url = await createWebShareLink(this.noteId, this.title, this.note?.content ?? '')
+    const shareResult = await createWebShareLink(this.noteId, this.title, this.note?.content ?? '')
+    const url = shareResult.shareUrl
     if (url.length === 0) {
-      this.showToast(LocaleService.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
+      this.showToast(shareResult.error.length > 0
+        ? shareResult.error
+        : LocaleService.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext

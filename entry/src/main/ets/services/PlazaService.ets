@@ -7,6 +7,7 @@ import { IdUtils } from '../common/utils/IdUtils'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { FileService } from './FileService'
 import { NoteApiClient } from './NoteApiClient'
+import { NoteContentEncryptionService } from './NoteContentEncryptionService'
 import { NoteRepository } from './NoteRepository'
 import { PreferencesService } from './PreferencesService'
 import { AppContextHolder } from './AppContextHolder'
@@ -35,8 +36,16 @@ export class PlazaService {
       result.error = '笔记不存在'
       return result
     }
-    const parsed = await FileService.getInstance().readParsedNote(noteId)
-    const rawMd = parsed?.rawContent ?? NoteStateCodec.serializeNoteFile(note)
+    // readParsedNote 只解密 content / title，rawContent 仍是磁盘密文。
+    if (NoteContentEncryptionService.looksLikeNoteCipher(note.title) ||
+      NoteContentEncryptionService.looksLikeNoteCipher(note.content)) {
+      result.error = '分享失败'
+      return result
+    }
+    const savedRsa = note.rsa
+    note.rsa = 0
+    const rawMd = NoteStateCodec.serializeNoteFile(note)
+    note.rsa = savedRsa
     let visible = NoteStateCodec.stripStateBlock(rawMd)
     const assets: Array<Record<string, string>> = []
     const filesDir = FileService.getInstance().getFilesDirPath()
@@ -82,6 +91,7 @@ export class PlazaService {
     for (let i = 0; i < refs.length && i < imageUrls.length; i++) {
       rawForPayload = rawForPayload.split(refs[i]).join(imageUrls[i])
     }
+    // content_md 与 payload.raw_md 各自受服务端 512KB 限制，不可把两份拼在一起判定。
     if (visible.length > 512 * 1024 || rawForPayload.length > 512 * 1024) {
       result.error = '分享内容过大'
       return result
@@ -101,20 +111,21 @@ export class PlazaService {
       'voice_segments_json': note.voiceSegmentsJson,
       'flowchart_ext': note.flowchartExt
     }
-    const shareUrl = await client.createNoteWebShare(
+    const created = await client.createNoteWebShare(
       note.id,
       note.title,
       visible,
+      this.plainShareText(visible),
       assets,
       note.type_ > 0 ? note.type_ : 1,
       JSON.stringify(payload),
       syncUpdate
     )
-    if (shareUrl.length === 0) {
-      result.error = '分享失败'
+    if (created.shareUrl.length === 0) {
+      result.error = created.error.length > 0 ? created.error : '分享失败'
       return result
     }
-    result.shareUrl = shareUrl
+    result.shareUrl = created.shareUrl
     return result
   }
 
@@ -320,6 +331,28 @@ export class PlazaService {
       lower.indexOf('.png') >= 0 ||
       lower.indexOf('.gif') >= 0 ||
       lower.indexOf('.webp') >= 0
+  }
+
+  /** 去掉常见 Markdown 标记，供微信卡片描述 / 广场摘要使用。 */
+  private plainShareText(md: string): string {
+    let s = md.replace(/```/g, ' ')
+      .replace(/#/g, ' ')
+      .replace(/\*/g, ' ')
+      .replace(/_/g, ' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[[^\]]*\]\([^)]*\)/g, ' ')
+    const parts = s.split(/\s+/)
+    const kept: string[] = []
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].length > 0) {
+        kept.push(parts[i])
+      }
+    }
+    s = kept.join(' ')
+    if (s.length > 4000) {
+      s = s.substring(0, 4000)
+    }
+    return s
   }
 
   private extOf(url: string, fallback: string): string {

@@ -312,9 +312,12 @@ export struct FlowchartEditor {
     }
     await this.saveIfDirty()
     this.showUserMessage(EditorUiStrings.loc('正在创建网页分享…', 'Creating web share…', 'Web共有を作成中…'))
-    const url = await createWebShareLink(this.noteId, this.noteTitle, this.sourceText)
+    const shareResult = await createWebShareLink(this.noteId, this.noteTitle, this.sourceText)
+    const url = shareResult.shareUrl
     if (url.length === 0) {
-      this.showUserMessage(EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
+      this.showUserMessage(shareResult.error.length > 0
+        ? shareResult.error
+        : EditorUiStrings.loc('网页分享失败', 'Web share failed', 'Web共有に失敗しました'))
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext

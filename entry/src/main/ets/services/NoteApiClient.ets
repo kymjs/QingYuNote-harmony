@@ -27,6 +27,12 @@ export interface AuthLoginResponseBody {
   user_id?: number
 }
 
+/** POST /api/v1/me/shares 创建网页分享的结果。 */
+export class NoteWebShareCreateResult {
+  shareUrl: string = ''
+  error: string = ''
+}
+
 function parseAuthLoginUserId(obj: Object): string {
   const rec = obj as Record<string, Object>
   const v = rec['user_id']
@@ -1528,20 +1534,23 @@ export class NoteApiClient {
   }
 
   /**
-   * POST /api/v1/me/shares：创建网页分享，成功返回 share_url。
+   * POST /api/v1/me/shares：创建/覆盖网页分享快照。
    */
   async createNoteWebShare(
     noteId: string,
     title: string,
     contentMd: string,
+    contentText: string,
     assets: Array<Record<string, string>>,
     noteType: number = 1,
     payloadJson: string = '{}',
     syncUpdate: boolean = false
-  ): Promise<string> {
+  ): Promise<NoteWebShareCreateResult> {
+    const out = new NoteWebShareCreateResult()
     const tok = await PreferencesService.getInstance().getNoteApiAccessToken()
     if (tok === null || tok.length === 0) {
-      return ''
+      out.error = '未登录'
+      return out
     }
     const req = http.createHttp()
     try {
@@ -1562,7 +1571,7 @@ export class NoteApiClient {
           note_id: noteId,
           title: title,
           content_md: contentMd,
-          content_text: '',
+          content_text: contentText,
           assets: assets,
           note_type: noteType,
           payload: payloadObj,
@@ -1576,13 +1585,32 @@ export class NoteApiClient {
       const text = (resp.result as string) ?? ''
       if (code < 200 || code >= 300) {
         Logger.warn('NoteApiClient', `createNoteWebShare HTTP ${code} ${text.slice(0, 400)}`)
-        return ''
+        let errCode = ''
+        try {
+          const parsedErr = JSON.parse(text) as Record<string, Object>
+          errCode = `${parsedErr['error'] ?? ''}`.trim()
+        } catch (_e) {
+          errCode = ''
+        }
+        if (code === 429 || errCode === 'share_quota_exceeded') {
+          out.error = '今日网页分享次数已用完'
+        } else if (code === 413 || errCode === 'payload_too_large') {
+          out.error = '分享内容过大'
+        } else {
+          out.error = '分享失败'
+        }
+        return out
       }
       const parsed = JSON.parse(text) as Record<string, Object>
-      return `${parsed['share_url'] ?? ''}`.trim()
+      out.shareUrl = `${parsed['share_url'] ?? ''}`.trim()
+      if (out.shareUrl.length === 0) {
+        out.error = '分享失败'
+      }
+      return out
     } catch (e) {
       Logger.warn('NoteApiClient', `createNoteWebShare failed: ${JSON.stringify(e)}`)
-      return ''
+      out.error = '分享失败'
+      return out
     } finally {
       req.destroy()
     }

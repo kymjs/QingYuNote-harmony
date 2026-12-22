@@ -1541,9 +1541,9 @@ struct MainShell {
   @Builder
   buildMobileBody() {
     Column({ space: 16 }) {
-      this.noteSection('continue', true)
-      this.todoScheduleRow()
       this.noteSection('recent', true)
+      this.todoScheduleRow()
+      this.noteSection('continue', true)
       this.statsCard()
     }
     .width('100%')
@@ -1553,7 +1553,7 @@ struct MainShell {
   buildPcBody() {
     Row({ space: 16 }) {
       Column({ space: 16 }) {
-        this.noteSection('continue', true)
+        this.noteSection('recent', true)
       }
       .layoutWeight(4)
       Column({ space: 12 }) {
@@ -1562,7 +1562,7 @@ struct MainShell {
       }
       .layoutWeight(3)
       Column({ space: 16 }) {
-        this.noteSection('recent', true)
+        this.noteSection('continue', true)
         this.statsCard()
       }
       .layoutWeight(3)

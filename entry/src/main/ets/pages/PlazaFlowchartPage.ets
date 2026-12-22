@@ -1,5 +1,5 @@
 import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
-import { PlazaShareDetail, plazaDetailFromJson } from '../common/model/PlazaShare'
+import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
@@ -104,7 +104,7 @@ struct PlazaFlowchartPage {
           }
           Column() {
             Text(this.detail.authorName).fontWeight(FontWeight.Medium)
-            Text(`${this.detail.sharedAt}  ·  ${LocaleService.loc('阅读', 'Views', '閲覧')} ${this.detail.viewCount}`)
+            Text(`${formatPlazaSharedAt(this.detail.sharedAt)}  ·  ${LocaleService.loc('阅读', 'Views', '閲覧')} ${this.detail.viewCount}`)
               .fontSize(12)
               .fontColor($r('app.color.secondary_text'))
           }
