@@ -54,6 +54,10 @@ struct PlazaVoiceDetailPage {
   @State scrollViewportH: number = 0
   @State tabBarH: number = 48
   @State stickyHeaderH: number = 0
+  /** 笔记标题块高度，用于顶栏标题滚动淡入。 */
+  @State titleBlockH: number = 48
+  /** 顶栏标题透明度：0 展示分享人信息，1 展示笔记标题。 */
+  @State toolbarTitleOpacity: number = 0
   @State transcriptMenuVisible: boolean = false
   @State transcriptMenuIndex: number = -1
   @State transcriptMenuX: number = 0
@@ -71,6 +75,7 @@ struct PlazaVoiceDetailPage {
   private transcriptRowAnchors: Map<number, TranscriptRowAnchor> = new Map()
   private swiperController: SwiperController = new SwiperController()
   private outerScroller: Scroller = new Scroller()
+  private lastOuterOffsetY: number = 0
 
   private swiperContentHeight(): number {
     const tabH = this.tabBarH > 0 ? this.tabBarH : 48
@@ -80,6 +85,38 @@ struct PlazaVoiceDetailPage {
 
   private transcriptListHeight(): number {
     return this.scrollViewportH > 120 ? this.scrollViewportH : 280
+  }
+
+  private noteTitleText(): string {
+    return this.detail !== null ? this.detail.title.trim() : ''
+  }
+
+  /** sticky 顶 padding 8 之后标题开始滑出；按标题高度线性映射透明度。 */
+  private updateToolbarTitleOpacity(scrollY: number): void {
+    if (this.noteTitleText().length === 0) {
+      if (this.toolbarTitleOpacity !== 0) {
+        this.toolbarTitleOpacity = 0
+      }
+      return
+    }
+    const fadeStart = 8
+    const h = Math.max(1, this.titleBlockH)
+    let opacity = (scrollY - fadeStart) / h
+    if (opacity < 0) {
+      opacity = 0
+    } else if (opacity > 1) {
+      opacity = 1
+    }
+    if (Math.abs(opacity - this.toolbarTitleOpacity) < 0.01) {
+      return
+    }
+    this.toolbarTitleOpacity = opacity
+  }
+
+  private onOuterScroll(): void {
+    const y = this.outerScroller.currentOffset().yOffset
+    this.lastOuterOffsetY = y
+    this.updateToolbarTitleOpacity(y)
   }
 
   aboutToAppear(): void {
@@ -630,36 +667,49 @@ struct PlazaVoiceDetailPage {
   }
 
   @Builder
+  private buildAuthorInfo() {
+    Row({ space: 10 }) {
+      if (this.detail !== null && this.detail.authorAvatarUrl.length > 0) {
+        CachedNetworkImage({
+          url: this.detail.authorAvatarUrl,
+          imageWidth: 36,
+          imageHeight: 36,
+          imageBorderRadius: 18,
+          objectFit: ImageFit.Cover
+        })
+      }
+      Column() {
+        Text(this.detail !== null ? this.detail.authorName : '')
+          .fontWeight(FontWeight.Medium)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.detail !== null ?
+          `${formatPlazaSharedAt(this.detail.sharedAt)}  ·  ${LocaleService.loc('阅读', 'Views', '閲覧')} ${this.detail.viewCount}` :
+          '')
+          .fontSize(12)
+          .fontColor($r('app.color.secondary_text'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+    }
+    .width('100%')
+  }
+
+  @Builder
   private buildStickyHeaderBlock() {
     Column() {
-      Row({ space: 10 }) {
-        if (this.detail !== null && this.detail.authorAvatarUrl.length > 0) {
-          CachedNetworkImage({
-            url: this.detail.authorAvatarUrl,
-            imageWidth: 36,
-            imageHeight: 36,
-            imageBorderRadius: 18,
-            objectFit: ImageFit.Cover
-          })
-        }
-        Column() {
-          Text(this.detail !== null ? this.detail.authorName : '')
-            .fontWeight(FontWeight.Medium)
-          Text(this.detail !== null ?
-            `${formatPlazaSharedAt(this.detail.sharedAt)}  ·  ${LocaleService.loc('阅读', 'Views', '閲覧')} ${this.detail.viewCount}` :
-            '')
-            .fontSize(12)
-            .fontColor($r('app.color.secondary_text'))
-        }
-        .alignItems(HorizontalAlign.Start)
-      }
-      .width('100%')
-
-      if (this.detail !== null && this.detail.title.length > 0) {
-        Text(this.detail.title)
+      if (this.noteTitleText().length > 0) {
+        Text(this.noteTitleText())
           .fontSize(22)
           .fontWeight(FontWeight.Bold)
-          .margin({ top: 12 })
+          .width('100%')
+          .onAreaChange((_oldArea: Area, area: Area): void => {
+            const h = Number.parseFloat(`${area.height}`) || 48
+            this.titleBlockH = h
+            this.updateToolbarTitleOpacity(this.lastOuterOffsetY)
+          })
       }
 
       this.buildPlayer()
@@ -931,12 +981,32 @@ struct PlazaVoiceDetailPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         Row() {
-          Text(this.detail !== null && this.detail.title.length > 0 ? this.detail.title :
-            LocaleService.loc('笔记广场', 'Notes plaza', 'ノート広場'))
-            .layoutWeight(1)
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .maxLines(1)
+          Stack({ alignContent: Alignment.CenterStart }) {
+            if (this.detail !== null) {
+              Column() {
+                this.buildAuthorInfo()
+              }
+              .width('100%')
+              .opacity(1 - this.toolbarTitleOpacity)
+            } else {
+              Text(LocaleService.loc('笔记广场', 'Notes plaza', 'ノート広場'))
+                .fontSize(18)
+                .fontWeight(FontWeight.Bold)
+                .maxLines(1)
+            }
+            if (this.noteTitleText().length > 0) {
+              Text(this.noteTitleText())
+                .fontSize(18)
+                .fontWeight(FontWeight.Bold)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width('100%')
+                .opacity(this.toolbarTitleOpacity)
+            }
+          }
+          .layoutWeight(1)
+          .alignContent(Alignment.CenterStart)
+
           if (this.detail !== null && this.detail.isAuthor) {
             SymbolGlyph($r('sys.symbol.share'))
               .fontSize(20)
@@ -984,6 +1054,12 @@ struct PlazaVoiceDetailPage {
             if (h > 0 && Math.abs(h - this.scrollViewportH) >= 1) {
               this.scrollViewportH = h
             }
+          })
+          .onDidScroll((_scrollOffset: number, _scrollState: ScrollState): void => {
+            this.onOuterScroll()
+          })
+          .onScrollStop((): void => {
+            this.onOuterScroll()
           })
         }
       }
