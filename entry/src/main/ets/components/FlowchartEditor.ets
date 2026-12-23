@@ -26,7 +26,7 @@ import { Logger } from '../common/utils/Logger'
 import { EditorUiStrings } from '../common/utils/EditorUiStrings'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { createWebShareLink } from '../common/utils/NoteWebShareFlow'
-import { sharePlainText } from '../common/utils/NoteEditShareHelper'
+import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
 import { APP_LOCALE_REVISION_KEY } from '../services/LocaleService'
 import type {
   FlowchartAnchor,
@@ -321,7 +321,7 @@ export struct FlowchartEditor {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await sharePlainText(context, url)
+    const ok = await shareHyperlink(context, url, this.noteTitle)
     if (!ok) {
       this.showUserMessage(EditorUiStrings.loc('分享失败', 'Share failed', '共有に失敗しました'))
     }

@@ -7,6 +7,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { systemShare } from '@kit.ShareKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { Logger } from './Logger'
+import { LocaleService } from '../../services/LocaleService'
 
 export const NOTE_EDIT_SHARE_SCROLL_ID: string = 'note_share_export_scroll_capture'
 export const NOTE_EDIT_SHARE_SNAPSHOT_MAX_FULL_CARD_VP: number = 2400
@@ -150,6 +151,38 @@ export async function sharePlainText(
     return true
   } catch (error) {
     Logger.error('NoteEditShareHelper', `sharePlainText failed: ${JSON.stringify(error)}`)
+    return false
+  }
+}
+
+/** 按浏览器分享链接的样式拉起系统分享面板（HYPERLINK，标题 + URL）。 */
+export async function shareHyperlink(
+  context: common.UIAbilityContext,
+  url: string,
+  title: string = ''
+): Promise<boolean> {
+  const trimmed = url.trim()
+  if (trimmed.length === 0) {
+    return false
+  }
+  const shareTitle = title.trim().length > 0
+    ? title.trim()
+    : LocaleService.loc('轻羽云笔记', 'Qingyu Notes', '軽羽クラウドノート')
+  try {
+    const shareData: systemShare.SharedData = new systemShare.SharedData({
+      utd: utd.UniformDataType.HYPERLINK,
+      content: trimmed,
+      title: shareTitle,
+      description: trimmed
+    })
+    const controller: systemShare.ShareController = new systemShare.ShareController(shareData)
+    await controller.show(context, {
+      selectionMode: systemShare.SelectionMode.SINGLE,
+      previewMode: systemShare.SharePreviewMode.DEFAULT
+    })
+    return true
+  } catch (error) {
+    Logger.error('NoteEditShareHelper', `shareHyperlink failed: ${JSON.stringify(error)}`)
     return false
   }
 }

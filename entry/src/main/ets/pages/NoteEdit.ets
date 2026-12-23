@@ -78,7 +78,7 @@ import { type NoteEditorEntryAction } from '../common/model/NoteEditorEntryActio
 import { maybeShowMembershipExpiryReminderDialog } from '../common/utils/MembershipExpiryReminderNavigation'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { createWebShareLink } from '../common/utils/NoteWebShareFlow'
-import { sharePlainText } from '../common/utils/NoteEditShareHelper'
+import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
 import { ShareCardTheme, ShareCardTone, ShareThemeColors } from '../share/ShareTheme'
 import {
   NoteShareExportCard,
@@ -2528,7 +2528,7 @@ struct NoteEdit {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await sharePlainText(context, url)
+    const ok = await shareHyperlink(context, url, this.title)
     if (!ok) {
       this.showPreviewMessage(EditorUiStrings.loc('分享失败', 'Share failed', '共有に失敗しました'))
     }

@@ -10,7 +10,7 @@ import { Logger } from '../common/utils/Logger'
 import { MarkdownUtils, type MarkdownBlock } from '../common/utils/MarkdownUtils'
 import {
   saveShareCachePngToGallery,
-  sharePlainText,
+  shareHyperlink,
   sharePngFromCachePath,
   updateSharePreviewImageLayoutVp
 } from '../common/utils/NoteEditShareHelper'
@@ -1575,7 +1575,7 @@ struct VoiceNoteDetail {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await sharePlainText(context, url)
+    const ok = await shareHyperlink(context, url, this.title)
     if (!ok) {
       this.showToast(LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました'))
     }

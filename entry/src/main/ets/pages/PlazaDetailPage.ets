@@ -2,16 +2,19 @@ import { common } from '@kit.AbilityKit'
 import { promptAction, SymbolGlyphModifier } from '@kit.ArkUI'
 import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
 import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
+import { MarkdownUtils } from '../common/utils/MarkdownUtils'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
 import { navigateToNoteEdit } from '../common/utils/NoteEditNavigation'
-import { sharePlainText } from '../common/utils/NoteEditShareHelper'
+import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
+import { AppContextHolder } from '../services/AppContextHolder'
 import { LocaleService } from '../services/LocaleService'
 import { NoteApiClient } from '../services/NoteApiClient'
 import { PlazaService } from '../services/PlazaService'
 import { AudioPlaybackService } from '../services/AudioPlaybackService'
+import { NoteEditMarkdownBlocksView } from './NoteEditMarkdownBlocksView'
 
 @Entry
 @Component
@@ -26,12 +29,17 @@ struct PlazaDetailPage {
   @State voiceSummary: string = ''
   @State playing: boolean = false
   @State previewImage: string = ''
-  @State imageUrls: string[] = []
+  @State filesDirCache: string = ''
 
   aboutToAppear(): void {
     const params = this.getUIContext().getRouter().getParams() as Record<string, Object>
     this.userId = Number(params?.userId ?? 0)
     this.noteId = `${params?.noteId ?? ''}`
+    try {
+      this.filesDirCache = AppContextHolder.getContext().filesDir
+    } catch (_e) {
+      this.filesDirCache = ''
+    }
     void this.load()
   }
 
@@ -65,7 +73,6 @@ struct PlazaDetailPage {
     }
     this.detail = detail
     this.visibleMd = NoteStateCodec.stripStateBlock(detail.contentMd)
-    this.imageUrls = this.extractImageUrls(this.visibleMd)
     try {
       const payload = JSON.parse(detail.payloadJson) as Record<string, Object>
       this.audioUrl = `${payload['audio_url'] ?? ''}`.trim()
@@ -74,20 +81,6 @@ struct PlazaDetailPage {
       this.audioUrl = ''
       this.voiceSummary = ''
     }
-  }
-
-  private extractImageUrls(md: string): string[] {
-    const out: string[] = []
-    const re = /!\[[^\]]*\]\((https?:\/\/[^)]+)\)/g
-    let m = re.exec(md)
-    while (m) {
-      const url = `${m[1] ?? ''}`.trim()
-      if (url.length > 0 && out.indexOf(url) < 0) {
-        out.push(url)
-      }
-      m = re.exec(md)
-    }
-    return out
   }
 
   private async togglePlay(): Promise<void> {
@@ -137,7 +130,7 @@ struct PlazaDetailPage {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await sharePlainText(context, url)
+    const ok = await shareHyperlink(context, url, detail.title)
     if (!ok) {
       promptAction.showToast({
         message: LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました')
@@ -243,20 +236,20 @@ struct PlazaDetailPage {
                 }
               }
 
-              Text(this.visibleMd)
-                .fontSize(15)
-                .width('100%')
-              ForEach(this.imageUrls, (url: string) => {
-                CachedNetworkImage({
-                  url: url,
-                  imageWidth: 320,
-                  imageHeight: 220,
-                  objectFit: ImageFit.Contain
+              if (this.visibleMd.trim().length > 0) {
+                NoteEditMarkdownBlocksView({
+                  blocks: MarkdownUtils.parseBlocks(this.visibleMd),
+                  filesDirCache: this.filesDirCache,
+                  onLinkToast: (href: string): void => {
+                    promptAction.showToast({ message: href })
+                  },
+                  onCheckboxToggle: (_lineIndex: number, _checked: boolean): void => {
+                  },
+                  onImageTap: (src: string): void => {
+                    this.previewImage = src
+                  }
                 })
-                  .onClick(() => {
-                    this.previewImage = url
-                  })
-              }, (url: string) => url)
+              }
             }
             .padding(16)
             .alignItems(HorizontalAlign.Start)
