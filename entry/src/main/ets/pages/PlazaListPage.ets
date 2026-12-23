@@ -1,4 +1,4 @@
-import { PlazaShareItem } from '../common/model/PlazaShare'
+import { PlazaShareItem, formatPlazaListTime } from '../common/model/PlazaShare'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { LocaleService } from '../services/LocaleService'
 import { PlazaListCache } from '../services/PlazaListCache'
@@ -67,39 +67,54 @@ struct PlazaListPage {
           List() {
             ForEach(this.items, (item: PlazaShareItem) => {
               ListItem() {
-                Row({ space: 10 }) {
-                  if (item.authorAvatarUrl.length > 0) {
-                    CachedNetworkImage({
-                      url: item.authorAvatarUrl,
-                      imageWidth: 40,
-                      imageHeight: 40,
-                      imageBorderRadius: 20,
-                      objectFit: ImageFit.Cover
-                    })
+                Column({ space: 8 }) {
+                  Row({ space: 10 }) {
+                    Column({ space: 4 }) {
+                      Text(item.title.length > 0 ? item.title : LocaleService.loc('无标题', 'Untitled', '無題'))
+                        .fontSize(15)
+                        .fontWeight(FontWeight.Bold)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (item.excerpt.length > 0) {
+                        Text(item.excerpt)
+                          .fontSize(12)
+                          .fontColor($r('app.color.secondary_text'))
+                          .maxLines(2)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                    }
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+                    if (item.thumbnailUrl.length > 0) {
+                      CachedNetworkImage({
+                        url: item.thumbnailUrl,
+                        imageWidth: 52,
+                        imageHeight: 40,
+                        imageBorderRadius: 8,
+                        objectFit: ImageFit.Cover
+                      })
+                    }
                   }
-                  Column({ space: 4 }) {
-                    Text(item.title.length > 0 ? item.title : LocaleService.loc('无标题', 'Untitled', '無題'))
-                      .fontSize(15)
-                      .fontWeight(FontWeight.Medium)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text(`${item.authorName}  ${item.excerpt}`)
-                      .fontSize(12)
+                  .width('100%')
+                  Row({ space: 8 }) {
+                    if (item.authorName.length > 0) {
+                      Text(item.authorName)
+                        .fontSize(12)
+                        .fontColor($r('app.color.accent'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .padding({ left: 8, right: 8, top: 3, bottom: 4 })
+                        .backgroundColor($r('app.color.accent_subtle'))
+                        .borderRadius(10)
+                        .constraintSize({ maxWidth: '70%' })
+                    }
+                    Text(formatPlazaListTime(item.sharedAt))
+                      .fontSize(11)
                       .fontColor($r('app.color.secondary_text'))
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .maxLines(1)
                   }
-                  .layoutWeight(1)
-                  .alignItems(HorizontalAlign.Start)
-                  if (item.thumbnailUrl.length > 0) {
-                    CachedNetworkImage({
-                      url: item.thumbnailUrl,
-                      imageWidth: 52,
-                      imageHeight: 40,
-                      imageBorderRadius: 8,
-                      objectFit: ImageFit.Cover
-                    })
-                  }
+                  .width('100%')
+                  .justifyContent(FlexAlign.End)
                 }
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 10, bottom: 10 })

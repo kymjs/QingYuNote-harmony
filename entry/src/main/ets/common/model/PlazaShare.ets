@@ -1,3 +1,5 @@
+import { LocaleService } from '../../services/LocaleService'
+
 export class PlazaShareItem {
   userId: number = 0
   noteId: string = ''
@@ -65,6 +67,31 @@ export function plazaItemFromJson(raw: Record<string, Object>): PlazaShareItem {
   item.noteType = Number(raw['note_type'] ?? 1)
   item.viewCount = Number(raw['view_count'] ?? 0)
   return item
+}
+
+/** 广场列表时间：与首页 Tab 笔记广场卡片一致。今天 / 昨天显示 `今天 HH:mm` / `昨天 HH:mm`，更早显示 `M月D日`。 */
+export function formatPlazaListTime(raw: string): string {
+  const text = (raw ?? '').trim()
+  if (text.length === 0) {
+    return ''
+  }
+  const parsed = new Date(text)
+  if (Number.isNaN(parsed.getTime())) {
+    return text
+  }
+  const hm =
+    `${parsed.getHours().toString().padStart(2, '0')}:${parsed.getMinutes().toString().padStart(2, '0')}`
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const that = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime()
+  const diff = Math.floor((today - that) / 86400000)
+  if (diff === 0) {
+    return `${LocaleService.loc('今天', 'Today', '今日')} ${hm}`
+  }
+  if (diff === 1) {
+    return `${LocaleService.loc('昨天', 'Yesterday', '昨日')} ${hm}`
+  }
+  return `${parsed.getMonth() + 1}月${parsed.getDate()}日`
 }
 
 /** 广场详情顶栏时间：`yyyy-MM-dd HH:mm:ss`（本地时区）。 */

@@ -50,6 +50,10 @@ struct PlazaVoiceDetailPage {
   @State waveBars: number[] = []
   @State waveVisualTick: number = 0
   @State contentTabIndex: number = 0
+  /** 外层 Scroll 视口高；TabBar 高；吸顶后 Swiper = viewport - tabBar。 */
+  @State scrollViewportH: number = 0
+  @State tabBarH: number = 48
+  @State stickyHeaderH: number = 0
   @State transcriptMenuVisible: boolean = false
   @State transcriptMenuIndex: number = -1
   @State transcriptMenuX: number = 0
@@ -65,6 +69,18 @@ struct PlazaVoiceDetailPage {
   private wavePhase: number = 0
   private waveTimer: number = -1
   private transcriptRowAnchors: Map<number, TranscriptRowAnchor> = new Map()
+  private swiperController: SwiperController = new SwiperController()
+  private outerScroller: Scroller = new Scroller()
+
+  private swiperContentHeight(): number {
+    const tabH = this.tabBarH > 0 ? this.tabBarH : 48
+    const h = this.scrollViewportH - tabH
+    return h > 120 ? h : 280
+  }
+
+  private transcriptListHeight(): number {
+    return this.scrollViewportH > 120 ? this.scrollViewportH : 280
+  }
 
   aboutToAppear(): void {
     const params = this.getUIContext().getRouter().getParams() as Record<string, Object>
@@ -614,6 +630,242 @@ struct PlazaVoiceDetailPage {
   }
 
   @Builder
+  private buildStickyHeaderBlock() {
+    Column() {
+      Row({ space: 10 }) {
+        if (this.detail !== null && this.detail.authorAvatarUrl.length > 0) {
+          CachedNetworkImage({
+            url: this.detail.authorAvatarUrl,
+            imageWidth: 36,
+            imageHeight: 36,
+            imageBorderRadius: 18,
+            objectFit: ImageFit.Cover
+          })
+        }
+        Column() {
+          Text(this.detail !== null ? this.detail.authorName : '')
+            .fontWeight(FontWeight.Medium)
+          Text(this.detail !== null ?
+            `${formatPlazaSharedAt(this.detail.sharedAt)}  ·  ${LocaleService.loc('阅读', 'Views', '閲覧')} ${this.detail.viewCount}` :
+            '')
+            .fontSize(12)
+            .fontColor($r('app.color.secondary_text'))
+        }
+        .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+
+      if (this.detail !== null && this.detail.title.length > 0) {
+        Text(this.detail.title)
+          .fontSize(22)
+          .fontWeight(FontWeight.Bold)
+          .margin({ top: 12 })
+      }
+
+      this.buildPlayer()
+
+      Row() {
+        Text(`${LocaleService.loc('分享', 'Share', '共有')}: ${this.detail !== null ? formatPlazaSharedAt(this.detail.sharedAt) : ''}`)
+          .fontSize(12)
+          .fontColor($r('app.color.secondary_text'))
+          .layoutWeight(1)
+        Text(`${LocaleService.loc('时长', 'Duration', '長さ')} ${this.formatClock(this.durationMs)}`)
+          .fontSize(12)
+          .fontColor($r('app.color.secondary_text'))
+      }
+      .width('100%')
+      .padding({ top: 10, bottom: 4 })
+    }
+    .width('100%')
+    .padding({ top: 8 })
+    .alignItems(HorizontalAlign.Start)
+    .onAreaChange((_: Area, area: Area) => {
+      const h = Number.parseFloat(`${area.height}`) || 0
+      if (h > 0 && Math.abs(h - this.stickyHeaderH) >= 1) {
+        this.stickyHeaderH = h
+      }
+    })
+  }
+
+  @Builder
+  private buildTabBar() {
+    Row() {
+      Column() {
+        Text(LocaleService.loc('音频内容', 'Audio content', '音声内容'))
+          .fontSize(15)
+          .fontWeight(this.contentTabIndex === 0 ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.contentTabIndex === 0 ? $r('app.color.accent') : $r('app.color.secondary_text'))
+        Divider()
+          .strokeWidth(this.contentTabIndex === 0 ? 2 : 0)
+          .color($r('app.color.accent'))
+          .margin({ top: 8 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center)
+      .onClick((): void => {
+        this.contentTabIndex = 0
+        this.swiperController.changeIndex(0, true)
+      })
+
+      Column() {
+        Row({ space: 4 }) {
+          SymbolGlyph($r('sys.symbol.wand_and_stars'))
+            .fontSize(14)
+            .fontColor([$r('app.color.accent')])
+          Text(LocaleService.loc('摘要', 'Summary', '要約'))
+            .fontSize(15)
+            .fontWeight(this.contentTabIndex === 1 ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.contentTabIndex === 1 ? $r('app.color.accent') : $r('app.color.secondary_text'))
+        }
+        Divider()
+          .strokeWidth(this.contentTabIndex === 1 ? 2 : 0)
+          .color($r('app.color.accent'))
+          .margin({ top: 8 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Center)
+      .onClick((): void => {
+        this.contentTabIndex = 1
+        this.swiperController.changeIndex(1, true)
+      })
+    }
+    .width('100%')
+    .padding({ top: 4 })
+    .backgroundColor($r('app.color.app_background'))
+    .onAreaChange((_: Area, area: Area) => {
+      const h = Number.parseFloat(`${area.height}`) || 0
+      if (h > 0 && Math.abs(h - this.tabBarH) >= 1) {
+        this.tabBarH = h
+      }
+    })
+  }
+
+  @Builder
+  private buildTranscriptList() {
+    List() {
+      if (this.renderSegs.length === 0) {
+        ListItem() {
+          Text(this.content.length > 0 ? this.content :
+            LocaleService.loc('暂无转写内容', 'No transcript yet', '文字起こしはまだありません'))
+            .fontSize(15)
+            .fontColor($r('app.color.primary_text'))
+            .margin({ top: 16 })
+        }
+      } else {
+        ForEach(this.renderSegs, (segment: VoiceTranscriptSegment, index: number) => {
+          ListItem() {
+            this.buildSegmentItem(segment, index)
+          }
+        }, (segment: VoiceTranscriptSegment, index: number) =>
+          `seg_${index}_${segment.startMs}_${this.highlightedSegmentIndex() === index ? 1 : 0}`)
+      }
+      ListItem() {
+        Column()
+          .width('100%')
+          .height(120)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .nestedScroll({
+      scrollForward: NestedScrollMode.PARENT_FIRST,
+      scrollBackward: NestedScrollMode.SELF_FIRST
+    })
+  }
+
+  @Builder
+  private buildTranscriptOnlyList() {
+    List() {
+      if (this.renderSegs.length === 0) {
+        ListItem() {
+          Text(this.content.length > 0 ? this.content :
+            LocaleService.loc('暂无转写内容', 'No transcript yet', '文字起こしはまだありません'))
+            .fontSize(15)
+            .fontColor($r('app.color.primary_text'))
+            .margin({ top: 16 })
+        }
+      } else {
+        ForEach(this.renderSegs, (segment: VoiceTranscriptSegment, index: number) => {
+          ListItem() {
+            this.buildSegmentItem(segment, index)
+          }
+        }, (segment: VoiceTranscriptSegment, index: number) =>
+          `seg_${index}_${segment.startMs}_${this.highlightedSegmentIndex() === index ? 1 : 0}`)
+      }
+      ListItem() {
+        Column()
+          .width('100%')
+          .height(120)
+      }
+    }
+    .width('100%')
+    .height(this.transcriptListHeight())
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .nestedScroll({
+      scrollForward: NestedScrollMode.PARENT_FIRST,
+      scrollBackward: NestedScrollMode.SELF_FIRST
+    })
+  }
+
+  @Builder
+  private buildSummaryList() {
+    List() {
+      ListItem() {
+        NoteEditMarkdownBlocksView({
+          blocks: MarkdownUtils.parseBlocks(this.summary),
+          filesDirCache: this.filesDirCache,
+          onLinkToast: (href: string): void => {
+            promptAction.showToast({ message: href })
+          },
+          onCheckboxToggle: (_lineIndex: number, _checked: boolean): void => {
+          },
+          onImageTap: (src: string): void => {
+            this.previewImage = src
+          }
+        })
+      }
+      ListItem() {
+        Column()
+          .width('100%')
+          .height(120)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
+    .nestedScroll({
+      scrollForward: NestedScrollMode.PARENT_FIRST,
+      scrollBackward: NestedScrollMode.SELF_FIRST
+    })
+  }
+
+  @Builder
+  private buildTabbedContent() {
+    // TabBar 自然高 + Swiper 固定高(viewport-tabBar)；头部滚尽后仅 Tab 吸顶。
+    Column() {
+      this.buildTabBar()
+      Swiper(this.swiperController) {
+        this.buildTranscriptList()
+        this.buildSummaryList()
+      }
+      .index(this.contentTabIndex)
+      .indicator(false)
+      .loop(false)
+      .width('100%')
+      .height(this.swiperContentHeight())
+      .onChange((index: number): void => {
+        this.contentTabIndex = index
+      })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
   private buildTranscriptMenuOverlay() {
     if (this.transcriptMenuVisible && this.transcriptMenuIndex >= 0) {
       Column()
@@ -707,101 +959,32 @@ struct PlazaVoiceDetailPage {
         } else if (this.errorText.length > 0) {
           Text(this.errorText).margin({ top: 80 }).fontColor($r('app.color.secondary_text'))
         } else if (this.detail !== null) {
-          Scroll() {
+          // 外层 Scroll 滚完 header(含 meta) 后 Tab 吸顶；Swiper 高=viewport-tabBar。
+          Scroll(this.outerScroller) {
             Column() {
-              Row({ space: 10 }) {
-                if (this.detail.authorAvatarUrl.length > 0) {
-                  CachedNetworkImage({
-                    url: this.detail.authorAvatarUrl,
-                    imageWidth: 36,
-                    imageHeight: 36,
-                    imageBorderRadius: 18,
-                    objectFit: ImageFit.Cover
-                  })
-                }
-                Column() {
-                  Text(this.detail.authorName).fontWeight(FontWeight.Medium)
-                  Text(`${formatPlazaSharedAt(this.detail.sharedAt)}  ·  ${LocaleService.loc('阅读', 'Views', '閲覧')} ${this.detail.viewCount}`)
-                    .fontSize(12)
-                    .fontColor($r('app.color.secondary_text'))
-                }
-                .alignItems(HorizontalAlign.Start)
-              }
-              .width('100%')
-
-              if (this.detail.title.length > 0) {
-                Text(this.detail.title)
-                  .fontSize(22)
-                  .fontWeight(FontWeight.Bold)
-                  .margin({ top: 12 })
-              }
-
-              this.buildPlayer()
-
-              Row() {
-                Text(`${LocaleService.loc('分享', 'Share', '共有')}: ${formatPlazaSharedAt(this.detail.sharedAt)}`)
-                  .fontSize(12)
-                  .fontColor($r('app.color.secondary_text'))
-                  .layoutWeight(1)
-                Text(`${LocaleService.loc('时长', 'Duration', '長さ')} ${this.formatClock(this.durationMs)}`)
-                  .fontSize(12)
-                  .fontColor($r('app.color.secondary_text'))
-              }
-              .width('100%')
-              .padding({ top: 10, bottom: 4 })
-
+              this.buildStickyHeaderBlock()
               if (this.summary.length > 0) {
-                Row() {
-                  Text(LocaleService.loc('音频内容', 'Audio content', '音声内容'))
-                    .fontSize(14)
-                    .fontWeight(this.contentTabIndex === 0 ? FontWeight.Bold : FontWeight.Regular)
-                    .fontColor(this.contentTabIndex === 0 ? $r('app.color.accent') : $r('app.color.secondary_text'))
-                    .padding({ right: 16, top: 8, bottom: 8 })
-                    .onClick((): void => {
-                      this.contentTabIndex = 0
-                    })
-                  Text(LocaleService.loc('摘要', 'Summary', '要約'))
-                    .fontSize(14)
-                    .fontWeight(this.contentTabIndex === 1 ? FontWeight.Bold : FontWeight.Regular)
-                    .fontColor(this.contentTabIndex === 1 ? $r('app.color.accent') : $r('app.color.secondary_text'))
-                    .padding({ top: 8, bottom: 8 })
-                    .onClick((): void => {
-                      this.contentTabIndex = 1
-                    })
-                }
-                .width('100%')
-              }
-
-              if (this.summary.length > 0 && this.contentTabIndex === 1) {
-                NoteEditMarkdownBlocksView({
-                  blocks: MarkdownUtils.parseBlocks(this.summary),
-                  filesDirCache: this.filesDirCache,
-                  onLinkToast: (href: string): void => {
-                    promptAction.showToast({ message: href })
-                  },
-                  onCheckboxToggle: (_lineIndex: number, _checked: boolean): void => {
-                  },
-                  onImageTap: (src: string): void => {
-                    this.previewImage = src
-                  }
-                })
-              } else if (this.renderSegs.length === 0) {
-                Text(this.content.length > 0 ? this.content :
-                  LocaleService.loc('暂无转写内容', 'No transcript yet', '文字起こしはまだありません'))
-                  .fontSize(15)
-                  .fontColor($r('app.color.primary_text'))
-                  .margin({ top: 16 })
+                this.buildTabbedContent()
               } else {
-                ForEach(this.renderSegs, (segment: VoiceTranscriptSegment, index: number) => {
-                  this.buildSegmentItem(segment, index)
-                }, (segment: VoiceTranscriptSegment, index: number) =>
-                  `seg_${index}_${segment.startMs}_${this.highlightedSegmentIndex() === index ? 1 : 0}`)
+                this.buildTranscriptOnlyList()
               }
             }
-            .padding(16)
+            .width('100%')
             .alignItems(HorizontalAlign.Start)
+            .justifyContent(FlexAlign.Start)
           }
+          .align(Alignment.TopStart)
           .layoutWeight(1)
+          .width('100%')
+          .padding({ left: 16, right: 16 })
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring)
+          .onAreaChange((_: Area, area: Area) => {
+            const h = Number.parseFloat(`${area.height}`) || 0
+            if (h > 0 && Math.abs(h - this.scrollViewportH) >= 1) {
+              this.scrollViewportH = h
+            }
+          })
         }
       }
       .width('100%')
