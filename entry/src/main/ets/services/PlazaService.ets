@@ -62,7 +62,7 @@ export class PlazaService {
         result.error = '图片上传失败'
         return result
       }
-      const asset: Record<string, string> = { id: `${i}`, url: url }
+      const asset: Record<string, string> = { 'id': `${i}`, 'url': url }
       assets.push(asset)
       visible = visible.split(`](${ref})`).join(`](${url})`)
     }
@@ -76,7 +76,7 @@ export class PlazaService {
           result.error = '音频上传失败'
           return result
         }
-        const audioAsset: Record<string, string> = { id: 'audio', url: audioUrl }
+        const audioAsset: Record<string, string> = { 'id': 'audio', 'url': audioUrl }
         assets.push(audioAsset)
       }
     }
@@ -237,13 +237,19 @@ export class PlazaService {
     }
   }
 
-  async downloadPreviewAudio(url: string): Promise<string> {
+  async downloadPreviewAudio(url: string, cacheKey: string = ''): Promise<string> {
     const ctx = AppContextHolder.getContext()
     const dir = `${ctx.cacheDir}/plaza_audio_preview`
     if (!fs.accessSync(dir)) {
       fs.mkdirSync(dir, true)
     }
-    const dest = `${dir}/preview${this.extOf(url, '.wav')}`
+    const key = cacheKey.trim().length > 0
+      ? cacheKey.trim().replace(/[^A-Za-z0-9_-]/g, '_')
+      : `${url.length}_${url.substring(Math.max(0, url.length - 24)).replace(/[^A-Za-z0-9_-]/g, '_')}`
+    const dest = `${dir}/preview_${key}${this.extOf(url, '.wav')}`
+    if (fs.accessSync(dest) && fs.statSync(dest).size > 0) {
+      return dest
+    }
     await this.downloadTo(url, dest)
     return dest
   }

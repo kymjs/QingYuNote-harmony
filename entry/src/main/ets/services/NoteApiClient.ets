@@ -1554,9 +1554,9 @@ export class NoteApiClient {
     }
     const req = http.createHttp()
     try {
-      let payloadObj: Object = {}
+      let payloadObj: Record<string, Object> = {}
       try {
-        payloadObj = JSON.parse(payloadJson.length > 0 ? payloadJson : '{}') as Object
+        payloadObj = JSON.parse(payloadJson.length > 0 ? payloadJson : '{}') as Record<string, Object>
       } catch (_e) {
         payloadObj = {}
       }

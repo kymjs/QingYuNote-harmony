@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit'
-import { SymbolGlyphModifier } from '@kit.ArkUI'
+import { promptAction, SymbolGlyphModifier } from '@kit.ArkUI'
 import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
 import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'

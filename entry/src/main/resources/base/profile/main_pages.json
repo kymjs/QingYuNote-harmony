@@ -35,6 +35,7 @@
     "pages/dashboard/todo/TodoEditorPage",
     "pages/PlazaListPage",
     "pages/PlazaDetailPage",
-    "pages/PlazaFlowchartPage"
+    "pages/PlazaFlowchartPage",
+    "pages/PlazaVoiceDetailPage"
   ]
 }

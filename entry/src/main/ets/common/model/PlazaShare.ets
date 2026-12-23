@@ -27,6 +27,19 @@ export class PlazaShareDetail {
   assetsJson: string = '[]'
   shareUrl: string = ''
 
+  payloadField(key: string): string {
+    try {
+      const payload = JSON.parse(this.payloadJson) as Record<string, Object>
+      return `${payload[key] ?? ''}`.trim()
+    } catch (_e) {
+      return ''
+    }
+  }
+
+  isAudioShare(): boolean {
+    return this.payloadField('audio_url').length > 0 || this.payloadField('audio_id').length > 0
+  }
+
   authorShareUrl(): string {
     const fromServer = (this.shareUrl ?? '').trim()
     if (fromServer.length > 0) {

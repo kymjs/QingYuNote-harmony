@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit'
-import { SymbolGlyphModifier } from '@kit.ArkUI'
+import { promptAction, SymbolGlyphModifier } from '@kit.ArkUI'
 import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
 import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
@@ -52,6 +52,13 @@ struct PlazaDetailPage {
     if (detail.noteType === NOTE_TYPE_FLOWCHART) {
       await this.getUIContext().getRouter().replaceUrl({
         url: 'pages/PlazaFlowchartPage',
+        params: { userId: detail.userId, noteId: detail.noteId }
+      })
+      return
+    }
+    if (detail.isAudioShare()) {
+      await this.getUIContext().getRouter().replaceUrl({
+        url: 'pages/PlazaVoiceDetailPage',
         params: { userId: detail.userId, noteId: detail.noteId }
       })
       return
