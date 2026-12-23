@@ -8,6 +8,8 @@ import { AudioWaveEnvelope } from '../common/utils/AudioWaveEnvelope'
 import { EditorUiStrings } from '../common/utils/EditorUiStrings'
 import { Logger } from '../common/utils/Logger'
 import { MarkdownUtils, type MarkdownBlock } from '../common/utils/MarkdownUtils'
+import { NoteImageGalleryUtils } from '../common/utils/NoteImageGalleryUtils'
+import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import {
   saveShareCachePngToGallery,
   shareHyperlink,
@@ -23,6 +25,7 @@ import { NoteEditMarkdownBlocksView } from './NoteEditMarkdownBlocksView'
 import { NoteEditShareExportMount } from '../components/NoteEditShareExportMount'
 import { NoteEditSharePreviewOverlay } from '../components/NoteEditSharePreviewOverlay'
 import { NoteEditTagChip, NoteEditTagDropdown } from '../components/NoteEditTagDropdown'
+import { VoiceNoteImageCarousel } from '../components/VoiceNoteImageCarousel'
 import {
   AiNoteBackgroundTaskService,
   AiNoteBackgroundTaskResult
@@ -69,6 +72,8 @@ struct VoiceNoteDetail {
 
   @State private loading: boolean = true
   @State private note: Note | null = null
+  @State private coverImages: string[] = []
+  @State private coverBlockH: number = 0
   @State private title: string = ''
   @State private titleEditing: boolean = false
   @State private converting: boolean = false
@@ -614,12 +619,43 @@ struct VoiceNoteDetail {
       if (!this.titleEditing) {
         this.title = loaded.title
       }
+      this.refreshCoverImages(loaded)
+    } else {
+      this.coverImages = []
+      this.coverBlockH = 0
     }
     if (refreshAudio && (loaded?.audioId.trim().length ?? 0) > 0) {
       await this.initPlayer(loaded!.audioId)
     }
     if (this.bootstrapStarted) {
       this.ensureExtractOrAudioPoll()
+    }
+  }
+
+  private refreshCoverImages(note: Note): void {
+    const content = NoteStateCodec.stripStateBlock(note.content)
+    const refs = NoteStateCodec.mergeImageRefs(content, note.imageRefs)
+    this.coverImages = NoteImageGalleryUtils.collectVoiceNoteImageSources(content, refs)
+    if (this.coverImages.length === 0) {
+      this.coverBlockH = 0
+    }
+  }
+
+  private openCoverImageGallery(index: number): void {
+    if (this.coverImages.length === 0) {
+      return
+    }
+    try {
+      this.getUIContext().getRouter().pushUrl({
+        url: 'pages/NoteImageGallery',
+        params: {
+          imagesJson: JSON.stringify(this.coverImages),
+          initialIndex: index >= 0 ? index : 0,
+          filesDir: this.filesDirCache
+        }
+      })
+    } catch (error) {
+      Logger.warn('VoiceNoteDetail', `openCoverImageGallery: ${JSON.stringify(error)}`)
     }
   }
 
@@ -1796,8 +1832,8 @@ struct VoiceNoteDetail {
     .onAreaChange((_oldArea: Area, area: Area): void => {
       const h = Number.parseFloat(`${area.height}`) || 48
       this.titleBlockH = h
-      // 顶栏 56 + sticky padding 15 + 标题高度；不盖住标题本身。
-      this.titleDismissTop = 56 + 15 + h
+      // 顶栏 56 + sticky padding 15 + 封面图 + 标题高度；不盖住标题本身。
+      this.titleDismissTop = 56 + 15 + this.coverBlockH + h
       this.updateToolbarTitleOpacity(this.lastOuterOffsetY)
     })
   }
@@ -1963,7 +1999,7 @@ struct VoiceNoteDetail {
 
   /** sticky 顶 padding 15 之后标题开始滑出；按标题高度线性映射透明度。 */
   private updateToolbarTitleOpacity(scrollY: number): void {
-    const fadeStart = 15
+    const fadeStart = 15 + this.coverBlockH
     const h = Math.max(1, this.titleBlockH)
     let opacity = (scrollY - fadeStart) / h
     if (opacity < 0) {
@@ -2241,6 +2277,26 @@ struct VoiceNoteDetail {
   @Builder
   private buildStickyHeaderBlock() {
     Column() {
+      if (this.coverImages.length > 0) {
+        Column() {
+          VoiceNoteImageCarousel({
+            sources: this.coverImages,
+            filesDir: this.filesDirCache,
+            onImageTap: (index: number): void => {
+              this.openCoverImageGallery(index)
+            }
+          })
+        }
+        .width('100%')
+        .onAreaChange((_: Area, area: Area) => {
+          const h = Number.parseFloat(`${area.height}`) || 0
+          if (h > 0 && Math.abs(h - this.coverBlockH) >= 1) {
+            this.coverBlockH = h
+            this.titleDismissTop = 56 + 15 + this.coverBlockH + this.titleBlockH
+            this.updateToolbarTitleOpacity(this.lastOuterOffsetY)
+          }
+        })
+      }
       this.buildTitleBlock()
       this.buildTagChips()
       this.buildPlayer()

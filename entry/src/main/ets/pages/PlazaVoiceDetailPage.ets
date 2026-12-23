@@ -5,6 +5,7 @@ import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
 import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
 import { AudioWaveEnvelope } from '../common/utils/AudioWaveEnvelope'
 import { MarkdownUtils } from '../common/utils/MarkdownUtils'
+import { NoteImageGalleryUtils } from '../common/utils/NoteImageGalleryUtils'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
@@ -13,6 +14,7 @@ import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
 import { resolvePlazaVoiceSegments } from '../common/utils/PlazaVoiceSegments'
 import { VoiceSegmentSplitter, VoiceTranscriptSegment } from '../common/utils/VoiceSegmentSplitter'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
+import { VoiceNoteImageCarousel } from '../components/VoiceNoteImageCarousel'
 import { AppContextHolder } from '../services/AppContextHolder'
 import { AudioPlaybackService } from '../services/AudioPlaybackService'
 import { LocaleService } from '../services/LocaleService'
@@ -58,6 +60,8 @@ struct PlazaVoiceDetailPage {
   @State titleBlockH: number = 48
   /** 顶栏标题透明度：0 展示分享人信息，1 展示笔记标题。 */
   @State toolbarTitleOpacity: number = 0
+  @State coverImages: string[] = []
+  @State coverBlockH: number = 0
   @State transcriptMenuVisible: boolean = false
   @State transcriptMenuIndex: number = -1
   @State transcriptMenuX: number = 0
@@ -99,7 +103,7 @@ struct PlazaVoiceDetailPage {
       }
       return
     }
-    const fadeStart = 8
+    const fadeStart = 8 + this.coverBlockH
     const h = Math.max(1, this.titleBlockH)
     let opacity = (scrollY - fadeStart) / h
     if (opacity < 0) {
@@ -117,6 +121,23 @@ struct PlazaVoiceDetailPage {
     const y = this.outerScroller.currentOffset().yOffset
     this.lastOuterOffsetY = y
     this.updateToolbarTitleOpacity(y)
+  }
+
+  private openCoverImageGallery(index: number): void {
+    if (this.coverImages.length === 0) {
+      return
+    }
+    try {
+      this.getUIContext().getRouter().pushUrl({
+        url: 'pages/NoteImageGallery',
+        params: {
+          imagesJson: JSON.stringify(this.coverImages),
+          initialIndex: index >= 0 ? index : 0,
+          filesDir: this.filesDirCache
+        }
+      })
+    } catch (_e) {
+    }
   }
 
   aboutToAppear(): void {
@@ -148,6 +169,13 @@ struct PlazaVoiceDetailPage {
     const detail = plazaDetailFromJson(obj as Record<string, Object>)
     this.detail = detail
     this.content = NoteStateCodec.stripStateBlock(detail.contentMd).trim()
+    this.coverImages = NoteImageGalleryUtils.collectPlazaVoiceImageSources(
+      this.content,
+      detail.assetsJson
+    )
+    if (this.coverImages.length === 0) {
+      this.coverBlockH = 0
+    }
     this.summary = detail.payloadField('voice_summary')
     this.segmentsJson = detail.payloadField('voice_segments_json')
     this.audioUrl = detail.payloadField('audio_url')
@@ -700,6 +728,25 @@ struct PlazaVoiceDetailPage {
   @Builder
   private buildStickyHeaderBlock() {
     Column() {
+      if (this.coverImages.length > 0) {
+        Column() {
+          VoiceNoteImageCarousel({
+            sources: this.coverImages,
+            filesDir: this.filesDirCache,
+            onImageTap: (index: number): void => {
+              this.openCoverImageGallery(index)
+            }
+          })
+        }
+        .width('100%')
+        .onAreaChange((_: Area, area: Area) => {
+          const h = Number.parseFloat(`${area.height}`) || 0
+          if (h > 0 && Math.abs(h - this.coverBlockH) >= 1) {
+            this.coverBlockH = h
+            this.updateToolbarTitleOpacity(this.lastOuterOffsetY)
+          }
+        })
+      }
       if (this.noteTitleText().length > 0) {
         Text(this.noteTitleText())
           .fontSize(22)
