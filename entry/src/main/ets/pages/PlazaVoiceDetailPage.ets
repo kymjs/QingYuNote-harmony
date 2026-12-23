@@ -11,6 +11,7 @@ import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNaviga
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
 import { navigateToNoteEdit } from '../common/utils/NoteEditNavigation'
 import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
+import { collectShareCardCdnImageUrlsFromAssetsJson } from '../common/utils/NoteWebShareCardUrl'
 import { resolvePlazaVoiceSegments } from '../common/utils/PlazaVoiceSegments'
 import { VoiceSegmentSplitter, VoiceTranscriptSegment } from '../common/utils/VoiceSegmentSplitter'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
@@ -524,7 +525,12 @@ struct PlazaVoiceDetailPage {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await shareHyperlink(context, url, detail.title)
+    const ok = await shareHyperlink(
+      context,
+      url,
+      detail.title,
+      collectShareCardCdnImageUrlsFromAssetsJson(detail.assetsJson, detail.contentMd)
+    )
     if (!ok) {
       promptAction.showToast({
         message: LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました')

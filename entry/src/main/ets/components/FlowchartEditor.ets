@@ -321,7 +321,7 @@ export struct FlowchartEditor {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await shareHyperlink(context, url, this.noteTitle)
+    const ok = await shareHyperlink(context, url, this.noteTitle, shareResult.cardImageUrls)
     if (!ok) {
       this.showUserMessage(EditorUiStrings.loc('分享失败', 'Share failed', '共有に失敗しました'))
     }

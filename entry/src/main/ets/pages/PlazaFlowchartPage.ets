@@ -7,6 +7,7 @@ import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNaviga
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
 import { navigateToNoteEdit } from '../common/utils/NoteEditNavigation'
 import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
+import { collectShareCardCdnImageUrlsFromAssetsJson } from '../common/utils/NoteWebShareCardUrl'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { MermaidPreview } from '../components/MermaidPreview'
 import { LocaleService } from '../services/LocaleService'
@@ -79,7 +80,12 @@ struct PlazaFlowchartPage {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await shareHyperlink(context, url, detail.title)
+    const ok = await shareHyperlink(
+      context,
+      url,
+      detail.title,
+      collectShareCardCdnImageUrlsFromAssetsJson(detail.assetsJson, detail.contentMd)
+    )
     if (!ok) {
       promptAction.showToast({
         message: LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました')

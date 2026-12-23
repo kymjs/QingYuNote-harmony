@@ -4,6 +4,7 @@ import cryptoServiceTest from './CryptoService.test';
 import noteContentEncryptionServiceTest from './NoteContentEncryptionService.test';
 import noteSortUtilsTest from './NoteSortUtils.test';
 import noteStateCodecTest from './NoteStateCodec.test';
+import noteWebShareCardUrlTest from './NoteWebShareCardUrl.test';
 
 export default function testsuite() {
   localUnitTest();
@@ -12,4 +13,5 @@ export default function testsuite() {
   noteContentEncryptionServiceTest();
   noteSortUtilsTest();
   noteStateCodecTest();
+  noteWebShareCardUrlTest();
 }

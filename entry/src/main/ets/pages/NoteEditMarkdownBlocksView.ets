@@ -492,6 +492,7 @@ export struct NoteEditMarkdownBlocksView {
       CachedNetworkImage({
         url: inline.href,
         imageWidth: '100%',
+        autoHeight: true,
         objectFit: ImageFit.Contain,
         imageBorderRadius: 8,
         alt: inline.content
@@ -901,7 +902,8 @@ export struct NoteEditMarkdownBlocksView {
         CachedNetworkImage({
           url: block.language,
           imageWidth: '100%',
-          objectFit: ImageFit.Cover,
+          autoHeight: true,
+          objectFit: ImageFit.Contain,
           imageBorderRadius: 12,
           alt: block.content
         })
@@ -913,7 +915,7 @@ export struct NoteEditMarkdownBlocksView {
       } else {
         Image(this.resolveImageSrc(block.language))
           .width('100%')
-          .objectFit(ImageFit.Cover)
+          .objectFit(ImageFit.Contain)
           .borderRadius(12)
           .alt(block.content)
           .onClick(() => {

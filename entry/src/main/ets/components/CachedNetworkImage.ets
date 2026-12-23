@@ -9,6 +9,8 @@ export struct CachedNetworkImage {
   @Prop @Watch('onUrlChanged') url: string = ''
   @Prop imageWidth: Length = '100%'
   @Prop imageHeight: Length = '100%'
+  /** 为 true 时高度随图片比例自适应，对齐笔记编辑页本地图只设宽度的展示。 */
+  @Prop autoHeight: boolean = false
   @Prop imageBorderRadius: Length = 0
   @Prop objectFit: ImageFit = ImageFit.Cover
   @Prop alt: string = ''
@@ -54,25 +56,55 @@ export struct CachedNetworkImage {
 
   build() {
     if (this.failed) {
-      Blank()
-        .width(this.imageWidth)
-        .height(this.imageHeight)
-    } else if (this.loading) {
-      if (this.showLoading) {
-        Row() {
-          LoadingProgress()
-            .width(24)
-            .height(24)
-        }
-        .width(this.imageWidth)
-        .height(this.imageHeight)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
+      if (this.autoHeight) {
+        Blank()
+          .width(this.imageWidth)
       } else {
         Blank()
           .width(this.imageWidth)
           .height(this.imageHeight)
       }
+    } else if (this.loading) {
+      if (this.showLoading) {
+        if (this.autoHeight) {
+          Row() {
+            LoadingProgress()
+              .width(24)
+              .height(24)
+          }
+          .width(this.imageWidth)
+          .padding({ top: 28, bottom: 28 })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+        } else {
+          Row() {
+            LoadingProgress()
+              .width(24)
+              .height(24)
+          }
+          .width(this.imageWidth)
+          .height(this.imageHeight)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+        }
+      } else if (this.autoHeight) {
+        Blank()
+          .width(this.imageWidth)
+      } else {
+        Blank()
+          .width(this.imageWidth)
+          .height(this.imageHeight)
+      }
+    } else if (this.autoHeight) {
+      Image(this.resolvedSrc)
+        .width(this.imageWidth)
+        .borderRadius(this.imageBorderRadius)
+        .objectFit(this.objectFit)
+        .alt(this.alt.length > 0 ? this.alt : this.url)
+        .onError(() => {
+          this.failed = true
+          this.onError?.()
+        })
     } else {
       Image(this.resolvedSrc)
         .width(this.imageWidth)

@@ -8,6 +8,7 @@ import { systemShare } from '@kit.ShareKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { Logger } from './Logger'
 import { LocaleService } from '../../services/LocaleService'
+import { prepareWebShareCardThumb } from './NoteWebShareCard'
 
 export const NOTE_EDIT_SHARE_SCROLL_ID: string = 'note_share_export_scroll_capture'
 export const NOTE_EDIT_SHARE_SNAPSHOT_MAX_FULL_CARD_VP: number = 2400
@@ -155,11 +156,12 @@ export async function sharePlainText(
   }
 }
 
-/** 按浏览器分享链接的样式拉起系统分享面板（HYPERLINK，标题 + URL）。 */
+/** 按浏览器分享链接的样式拉起系统分享面板（HYPERLINK，标题 + URL + 卡片图）。 */
 export async function shareHyperlink(
   context: common.UIAbilityContext,
   url: string,
-  title: string = ''
+  title: string = '',
+  imageUrls: string[] = []
 ): Promise<boolean> {
   const trimmed = url.trim()
   if (trimmed.length === 0) {
@@ -168,7 +170,54 @@ export async function shareHyperlink(
   const shareTitle = title.trim().length > 0
     ? title.trim()
     : LocaleService.loc('轻羽云笔记', 'Qingyu Notes', '軽羽クラウドノート')
+  const thumb = await prepareWebShareCardThumb(context, trimmed, imageUrls)
   try {
+    if (thumb.thumbnail.byteLength > 0 && thumb.uri.length > 0) {
+      const shareData: systemShare.SharedData = new systemShare.SharedData({
+        utd: utd.UniformDataType.HYPERLINK,
+        content: trimmed,
+        title: shareTitle,
+        description: trimmed,
+        thumbnail: thumb.thumbnail,
+        thumbnailUri: thumb.uri
+      })
+      const controller: systemShare.ShareController = new systemShare.ShareController(shareData)
+      await controller.show(context, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT
+      })
+      return true
+    }
+    if (thumb.thumbnail.byteLength > 0) {
+      const shareData: systemShare.SharedData = new systemShare.SharedData({
+        utd: utd.UniformDataType.HYPERLINK,
+        content: trimmed,
+        title: shareTitle,
+        description: trimmed,
+        thumbnail: thumb.thumbnail
+      })
+      const controller: systemShare.ShareController = new systemShare.ShareController(shareData)
+      await controller.show(context, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT
+      })
+      return true
+    }
+    if (thumb.uri.length > 0) {
+      const shareData: systemShare.SharedData = new systemShare.SharedData({
+        utd: utd.UniformDataType.HYPERLINK,
+        content: trimmed,
+        title: shareTitle,
+        description: trimmed,
+        thumbnailUri: thumb.uri
+      })
+      const controller: systemShare.ShareController = new systemShare.ShareController(shareData)
+      await controller.show(context, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT
+      })
+      return true
+    }
     const shareData: systemShare.SharedData = new systemShare.SharedData({
       utd: utd.UniformDataType.HYPERLINK,
       content: trimmed,

@@ -12,10 +12,12 @@ import { NoteRepository } from './NoteRepository'
 import { PreferencesService } from './PreferencesService'
 import { AppContextHolder } from './AppContextHolder'
 import { CryptoService } from './CryptoService'
+import { collectShareCardCdnImageUrls } from '../common/utils/NoteWebShareCardUrl'
 
 export class PlazaPublishResult {
   shareUrl: string = ''
   error: string = ''
+  cardImageUrls: string[] = []
 }
 
 export class PlazaRepostResult {
@@ -127,6 +129,11 @@ export class PlazaService {
       return result
     }
     result.shareUrl = created.shareUrl
+    const assetUrls: string[] = []
+    for (let i = 0; i < assets.length; i++) {
+      assetUrls.push(`${assets[i]['url'] ?? ''}`.trim())
+    }
+    result.cardImageUrls = collectShareCardCdnImageUrls(assetUrls, visible)
     await this.writeShareFingerprint(note.id, await this.shareFingerprint(note))
     return result
   }

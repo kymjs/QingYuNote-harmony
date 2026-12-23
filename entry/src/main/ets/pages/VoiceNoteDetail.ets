@@ -1611,7 +1611,7 @@ struct VoiceNoteDetail {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await shareHyperlink(context, url, this.title)
+    const ok = await shareHyperlink(context, url, this.title, shareResult.cardImageUrls)
     if (!ok) {
       this.showToast(LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました'))
     }

@@ -3,11 +3,13 @@ import { promptAction, SymbolGlyphModifier } from '@kit.ArkUI'
 import { NOTE_TYPE_FLOWCHART } from '../common/model/FlowchartGraph'
 import { PlazaShareDetail, formatPlazaSharedAt, plazaDetailFromJson } from '../common/model/PlazaShare'
 import { MarkdownUtils } from '../common/utils/MarkdownUtils'
+import { NoteImageGalleryUtils } from '../common/utils/NoteImageGalleryUtils'
 import { NoteStateCodec } from '../common/utils/NoteStateCodec'
 import { ensureAiMembershipAccess } from '../common/utils/AiMembershipGateNavigation'
 import { navigateToFlowchart } from '../common/utils/FlowchartNavigation'
 import { navigateToNoteEdit } from '../common/utils/NoteEditNavigation'
 import { shareHyperlink } from '../common/utils/NoteEditShareHelper'
+import { collectShareCardCdnImageUrlsFromAssetsJson } from '../common/utils/NoteWebShareCardUrl'
 import { CachedNetworkImage } from '../components/CachedNetworkImage'
 import { AppContextHolder } from '../services/AppContextHolder'
 import { LocaleService } from '../services/LocaleService'
@@ -28,7 +30,6 @@ struct PlazaDetailPage {
   @State audioUrl: string = ''
   @State voiceSummary: string = ''
   @State playing: boolean = false
-  @State previewImage: string = ''
   @State filesDirCache: string = ''
 
   aboutToAppear(): void {
@@ -83,6 +84,27 @@ struct PlazaDetailPage {
     }
   }
 
+  private openShareImageGallery(tappedSrc: string): void {
+    const sources = NoteImageGalleryUtils.collectImageSources(MarkdownUtils.parseBlocks(this.visibleMd))
+    const trimmed = tappedSrc.trim()
+    const gallerySources = sources.length > 0 ? sources : (trimmed.length > 0 ? [trimmed] : [])
+    if (gallerySources.length === 0) {
+      return
+    }
+    const initialIndex = trimmed.length > 0 ? gallerySources.indexOf(trimmed) : 0
+    try {
+      this.getUIContext().getRouter().pushUrl({
+        url: 'pages/NoteImageGallery',
+        params: {
+          imagesJson: JSON.stringify(gallerySources),
+          initialIndex: initialIndex >= 0 ? initialIndex : 0,
+          filesDir: this.filesDirCache
+        }
+      })
+    } catch (_e) {
+    }
+  }
+
   private async togglePlay(): Promise<void> {
     if (this.audioUrl.length === 0) {
       return
@@ -130,7 +152,12 @@ struct PlazaDetailPage {
       return
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const ok = await shareHyperlink(context, url, detail.title)
+    const ok = await shareHyperlink(
+      context,
+      url,
+      detail.title,
+      collectShareCardCdnImageUrlsFromAssetsJson(detail.assetsJson, detail.contentMd)
+    )
     if (!ok) {
       promptAction.showToast({
         message: LocaleService.loc('分享失败', 'Share failed', '共有に失敗しました')
@@ -246,7 +273,7 @@ struct PlazaDetailPage {
                   onCheckboxToggle: (_lineIndex: number, _checked: boolean): void => {
                   },
                   onImageTap: (src: string): void => {
-                    this.previewImage = src
+                    this.openShareImageGallery(src)
                   }
                 })
               }
@@ -259,24 +286,6 @@ struct PlazaDetailPage {
       }
       .width('100%')
       .height('100%')
-
-      if (this.previewImage.length > 0) {
-        Column() {
-          CachedNetworkImage({
-            url: this.previewImage,
-            imageWidth: 320,
-            imageHeight: 420,
-            objectFit: ImageFit.Contain
-          })
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor('#CC000000')
-        .onClick(() => {
-          this.previewImage = ''
-        })
-      }
     }
     .width('100%')
     .height('100%')
