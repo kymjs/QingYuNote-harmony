@@ -928,6 +928,22 @@ struct MainShell {
     }
   }
 
+  /**
+   * 首页笔记广场列表右侧时间：与 Flutter `_plazaTimeLabel` 对齐。
+   * 今天 / 昨天显示 `今天 HH:mm` / `昨天 HH:mm`，更早显示 `M月D日`。
+   */
+  private plazaTimeLabel(raw: string): string {
+    const text = (raw ?? '').trim()
+    if (text.length === 0) {
+      return ''
+    }
+    const parsed = new Date(text)
+    if (Number.isNaN(parsed.getTime())) {
+      return text
+    }
+    return this.relativeTime(parsed.getTime())
+  }
+
   private plazaRowsFromItems(items: PlazaShareItem[], limit: number): DashNoteRow[] {
     const rows: DashNoteRow[] = []
     const cap = items.length < limit ? items.length : limit
@@ -937,7 +953,7 @@ struct MainShell {
       row.id = `plaza-${item.userId}-${item.noteId}`
       row.title = item.title.length > 0 ? item.title : LocaleService.loc('无标题', 'Untitled', '無題')
       row.snippet = item.excerpt
-      row.timeLabel = item.sharedAt
+      row.timeLabel = this.plazaTimeLabel(item.sharedAt)
       row.isFlowchart = item.noteType === NOTE_TYPE_FLOWCHART
       row.leadingKind = row.isFlowchart ? 'knowledgeGraph' : 'document'
       row.thumbUri = item.thumbnailUrl
