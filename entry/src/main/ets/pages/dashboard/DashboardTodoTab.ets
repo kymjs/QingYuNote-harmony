@@ -471,7 +471,7 @@ export struct DashboardTodoTab {
     if (this.pcLayout) {
       // PC：只保留搜索框 + 筛选下拉，顶部标题 / 新建日程 / 新建待办按钮已移除。
       // 「筛选」文案已删除，搜索框 layoutWeight=1 自动占据释放出的横向空间。
-      Row() {
+      Row({ space: 12 }) {
         this.searchInput()
         this.filterDropdown()
       }
@@ -481,7 +481,7 @@ export struct DashboardTodoTab {
     } else {
       // 手机：原顶部 Title + 「新建日程 / 新建待办」按钮一行已删除，只保留搜索 + 筛选。
       // 「筛选」文案已删除，搜索框 layoutWeight=1 自动占据释放出的横向空间。
-      Row() {
+      Row({ space: 12 }) {
         this.searchInput()
         this.filterDropdown()
       }
@@ -540,18 +540,21 @@ export struct DashboardTodoTab {
 
   @Builder
   filterDropdown() {
-    Row() {
+    // 与 Flutter TodoFilterDropdown 对齐：高 40、圆角 10、空心底 + 1 线边框。
+    Row({ space: 6 }) {
       Text(this.filterLabel(this.filter))
-        .fontSize(13)
+        .fontSize(14)
         .fontColor($r('app.color.primary_text'))
       SymbolGlyph($r('sys.symbol.chevron_down'))
-        .fontSize(12)
+        .fontSize(18)
         .fontColor([$r('app.color.secondary_text')])
-        .margin({ left: 4 })
     }
-    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-    .borderRadius(8)
-    .backgroundColor($r('app.color.surface_muted'))
+    .height(40)
+    .padding({ left: 12, right: 12 })
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(10)
+    .backgroundColor(Color.Transparent)
+    .border({ width: 1, color: $r('app.color.surface_muted') })
     .bindMenu([
       { value: LocaleService.loc('全部待办', 'All todos', 'すべてのToDo'), action: (): void => {
         this.filter = 'all'
