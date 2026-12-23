@@ -11,6 +11,7 @@ import { NoteContentEncryptionService } from './NoteContentEncryptionService'
 import { NoteRepository } from './NoteRepository'
 import { PreferencesService } from './PreferencesService'
 import { AppContextHolder } from './AppContextHolder'
+import { CryptoService } from './CryptoService'
 
 export class PlazaPublishResult {
   shareUrl: string = ''
@@ -126,6 +127,7 @@ export class PlazaService {
       return result
     }
     result.shareUrl = created.shareUrl
+    await this.writeShareFingerprint(note.id, await this.shareFingerprint(note))
     return result
   }
 
@@ -139,16 +141,92 @@ export class PlazaService {
       return
     }
     const notes = await NoteRepository.getInstance().listNotes()
-    const local = new Set<string>()
+    const local = new Map<string, Note>()
     for (const n of notes) {
-      local.add(n.id)
+      local.set(n.id, n)
     }
+    const fingerprints = await this.readShareFingerprints()
     for (const id of ids) {
-      if (!local.has(id)) {
+      const note = local.get(id)
+      if (note === undefined) {
         await NoteApiClient.getInstance().unpublishNoteShare(id)
+        fingerprints.delete(id)
         continue
       }
-      await this.publishNote(id, true)
+      const fp = await this.shareFingerprint(note)
+      if (fingerprints.get(id) === fp) {
+        continue
+      }
+      const published = await this.publishNote(id, true)
+      if (published.error.length === 0) {
+        fingerprints.set(id, fp)
+      }
+    }
+    await this.writeShareFingerprints(fingerprints)
+  }
+
+  private fingerprintPath(): string {
+    return `${FileService.getInstance().getFilesDirPath()}/plaza_share_sync_fp.json`
+  }
+
+  private async shareFingerprint(note: Note): Promise<string> {
+    const raw = [
+      note.title,
+      note.content,
+      `${note.type_}`,
+      note.audioId,
+      note.voiceSummary,
+      note.voiceSegmentsJson,
+      note.flowchartExt,
+      note.tags.join(','),
+      note.imageRefs.join(','),
+      `${note.isTodo}`,
+      `${note.todoDue}`,
+      `${note.todoCompleted}`,
+      `${note.startTime}`,
+      `${note.endTime}`
+    ].join('\n')
+    return await CryptoService.getInstance().sha256Hex(raw)
+  }
+
+  private async readShareFingerprints(): Promise<Map<string, string>> {
+    const out = new Map<string, string>()
+    const path = this.fingerprintPath()
+    try {
+      if (!fs.accessSync(path)) {
+        return out
+      }
+      const parsed = JSON.parse(await fs.readText(path, { encoding: 'utf-8' })) as Record<string, string>
+      const keys = Object.keys(parsed)
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        out.set(key, `${parsed[key] ?? ''}`)
+      }
+    } catch (_) {
+    }
+    return out
+  }
+
+  private async writeShareFingerprint(noteId: string, fingerprint: string): Promise<void> {
+    const all = await this.readShareFingerprints()
+    all.set(noteId, fingerprint)
+    await this.writeShareFingerprints(all)
+  }
+
+  private async writeShareFingerprints(fingerprints: Map<string, string>): Promise<void> {
+    const rec: Record<string, string> = {}
+    fingerprints.forEach((value: string, key: string) => {
+      rec[key] = value
+    })
+    const path = this.fingerprintPath()
+    try {
+      const file = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
+      try {
+        await fs.write(file.fd, JSON.stringify(rec), { encoding: 'utf-8' })
+      } finally {
+        fs.closeSync(file)
+      }
+    } catch (_) {
     }
   }
 

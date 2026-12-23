@@ -1028,7 +1028,7 @@ struct PlazaVoiceDetailPage {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
         Row() {
-          Stack({ alignContent: Alignment.CenterStart }) {
+          Stack({ alignContent: Alignment.Start }) {
             if (this.detail !== null) {
               Column() {
                 this.buildAuthorInfo()
@@ -1052,7 +1052,7 @@ struct PlazaVoiceDetailPage {
             }
           }
           .layoutWeight(1)
-          .alignContent(Alignment.CenterStart)
+          .alignContent(Alignment.Start)
 
           if (this.detail !== null && this.detail.isAuthor) {
             SymbolGlyph($r('sys.symbol.share'))
